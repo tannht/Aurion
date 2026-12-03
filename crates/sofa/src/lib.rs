@@ -108,6 +108,7 @@ impl SofaHrtf {
             front_right: self.hrir(HrirSet::FRONT_AZIMUTH_DEG)?,
             rear_left: self.hrir(-HrirSet::REAR_AZIMUTH_DEG)?,
             rear_right: self.hrir(HrirSet::REAR_AZIMUTH_DEG)?,
+            center: self.hrir(0.0)?,
         };
         let max_len = (MAX_LENGTH_MS * 0.001 * self.sample_rate).round() as usize;
         trim(&mut set, max_len);
@@ -136,12 +137,13 @@ fn delayed(ir: &[f32], delay: f32) -> Vec<f32> {
     out
 }
 
-fn irs_mut(set: &mut HrirSet) -> [&mut Vec<f32>; 8] {
+fn irs_mut(set: &mut HrirSet) -> [&mut Vec<f32>; 10] {
     let HrirSet {
         front_left,
         front_right,
         rear_left,
         rear_right,
+        center,
     } = set;
     [
         &mut front_left.left,
@@ -152,6 +154,8 @@ fn irs_mut(set: &mut HrirSet) -> [&mut Vec<f32>; 8] {
         &mut rear_left.right,
         &mut rear_right.left,
         &mut rear_right.right,
+        &mut center.left,
+        &mut center.right,
     ]
 }
 
@@ -214,6 +218,7 @@ mod tests {
             front_right: ir(110),
             rear_left: ir(120),
             rear_right: ir(130),
+            center: ir(105),
         };
         trim(&mut set, 64);
         let onset = |v: &[f32]| v.iter().position(|&x| x != 0.0).unwrap();

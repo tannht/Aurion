@@ -61,21 +61,74 @@ pub fn builtin_presets() -> Vec<Preset> {
     spatial.ambience.mix = 0.1;
     spatial.ambience.size = 0.4;
 
-    [
-        ("Flat", base),
+    let scenes = [
+        ("Flat", base.clone()),
         ("Music", music),
         ("Movie", movie),
         ("Night", night),
         ("Spatial", spatial),
-    ]
-    .into_iter()
-    .map(|(name, settings)| Preset {
-        name: name.into(),
-        settings,
-        builtin: true,
-    })
-    .collect()
+    ];
+    // Genre curves on the 10-band EQ (31 Hz … 16 kHz), Aurion's own: broad,
+    // gentle shapes within ±6 dB. The pre-amp follows the curve, so boosts
+    // never clip.
+    let genres = GENRE_CURVES.iter().map(|&(name, gains)| {
+        let mut s = base.clone();
+        s.eq.enabled = true;
+        s.eq.gains_db = gains;
+        (name, s)
+    });
+    scenes
+        .into_iter()
+        .chain(genres)
+        .map(|(name, settings)| Preset {
+            name: name.into(),
+            settings,
+            builtin: true,
+        })
+        .collect()
 }
+
+/// Bands: 31, 62, 125, 250, 500 Hz, 1, 2, 4, 8, 16 kHz.
+const GENRE_CURVES: [(&str, [f32; 10]); 11] = [
+    ("Rock", [4.0, 3.0, 1.5, 0.0, -1.0, -1.0, 1.0, 2.5, 3.5, 3.5]),
+    (
+        "Pop",
+        [-1.0, 0.0, 1.5, 2.5, 2.5, 1.0, 0.0, -0.5, -0.5, -1.0],
+    ),
+    ("Jazz", [2.0, 1.5, 1.0, 0.5, -1.0, -1.0, 0.0, 1.0, 2.0, 2.5]),
+    (
+        "Classical",
+        [2.0, 1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 1.0, 2.0],
+    ),
+    (
+        "Electronic",
+        [5.0, 4.0, 1.0, 0.0, -1.0, 0.5, 0.0, 1.0, 3.0, 4.0],
+    ),
+    (
+        "Hip-Hop",
+        [5.0, 4.0, 2.0, 1.0, -1.0, -1.0, 0.5, 0.0, 1.0, 2.0],
+    ),
+    (
+        "Vocal",
+        [-2.0, -2.0, -1.0, 0.0, 2.0, 3.0, 3.0, 2.0, 0.0, -1.0],
+    ),
+    (
+        "Bass Booster",
+        [6.0, 5.0, 3.5, 1.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    ),
+    (
+        "Treble Booster",
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 1.5, 3.5, 5.0, 6.0],
+    ),
+    (
+        "Speech",
+        [-4.0, -3.0, -1.0, 1.0, 2.0, 3.0, 3.0, 2.0, 0.0, -2.0],
+    ),
+    (
+        "Loudness",
+        [5.0, 3.0, 0.5, 0.0, -1.0, 0.0, -0.5, 0.0, 2.5, 3.5],
+    ),
+];
 
 #[derive(Debug)]
 pub enum StoreError {
@@ -309,6 +362,29 @@ mod tests {
     }
 
     #[test]
+    fn builtin_presets_are_unique_and_already_valid() {
+        let presets = builtin_presets();
+        for (i, p) in presets.iter().enumerate() {
+            assert!(
+                presets[..i]
+                    .iter()
+                    .all(|q| !q.name.eq_ignore_ascii_case(&p.name)),
+                "duplicate {}",
+                p.name
+            );
+            assert_eq!(
+                p.settings.sanitized(),
+                p.settings,
+                "{} changes when sanitized",
+                p.name
+            );
+            assert!(slug(&p.name).is_some(), "{} has no file name", p.name);
+        }
+        let rock = presets.iter().find(|p| p.name == "Rock").unwrap();
+        assert!(rock.settings.eq.enabled && rock.settings.chain_settings().preamp_db < 0.0);
+    }
+
+    #[test]
     fn builtins_are_listed_and_protected() {
         let store = temp_store("builtin");
         let (presets, errors) = store.presets();
@@ -379,7 +455,7 @@ mod tests {
     fn slugs() {
         assert_eq!(slug("Late Night!").as_deref(), Some("late-night"));
         assert_eq!(slug("  Rock  &  Roll ").as_deref(), Some("rock-roll"));
-        assert_eq!(slug("Nhạc Việt").as_deref(), Some("nhạc-việt"));
+        assert_eq!(slug("Café Jazz").as_deref(), Some("café-jazz"));
         assert_eq!(slug("!!!"), None);
     }
 }

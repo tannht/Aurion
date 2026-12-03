@@ -27,6 +27,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("front right (+30°)", &set.front_right),
         ("rear left  (-110°)", &set.rear_left),
         ("rear right (+110°)", &set.rear_right),
+        ("centre        (0°)", &set.center),
     ] {
         let itd_ms = (onset(&h.left) as f32 - onset(&h.right) as f32) / sr * 1000.0;
         println!(

@@ -75,7 +75,7 @@ fn main() -> anyhow::Result<()> {
     // Starting the tool means "process my audio".
     settings.enabled = true;
 
-    let mut engine = Engine::start(TapFactory, settings.clone());
+    let mut engine = Engine::start(TapFactory::default(), settings.clone());
     let handle = engine.handle();
     let _watcher = DefaultOutputWatcher::new(move || handle.device_changed())
         .context("cannot watch the default output device")?;

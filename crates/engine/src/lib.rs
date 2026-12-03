@@ -14,4 +14,4 @@ pub mod settings;
 pub use aurion_dsp::ChainSettings;
 pub use engine::{Backend, BackendFactory, Engine, EngineConfig, EngineHandle, RunState, Status};
 pub use preset::{Preset, Store, StoreError};
-pub use settings::{HrirChoice, Settings};
+pub use settings::{AppVolumes, HrirChoice, Settings};

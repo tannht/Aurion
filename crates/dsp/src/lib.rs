@@ -17,6 +17,7 @@ pub mod crossover;
 pub mod dynamics;
 pub mod eq;
 pub mod hrtf;
+pub mod pitch;
 pub mod reverb;
 pub mod stereo;
 pub mod util;

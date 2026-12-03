@@ -23,13 +23,27 @@ const TOGGLE_SHORTCUT: &str = "CmdOrCtrl+Alt+Shift+A";
 /// Event sent to the window when settings change outside it (menu bar, hotkey).
 const SETTINGS_EVENT: &str = "settings-changed";
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
-fn backend_factory() -> impl BackendFactory {
-    aurion_tap::backend::TapFactory
+#[cfg(target_os = "macos")]
+type AppVolumes = aurion_tap::apps::AppVolumeControl;
+/// Per-app volume is macOS-only; elsewhere this placeholder keeps the code paths shared.
+#[cfg(not(target_os = "macos"))]
+#[derive(Clone, Default)]
+struct AppVolumes;
+
+#[cfg(target_os = "macos")]
+fn backend_factory(apps: &AppVolumes) -> impl BackendFactory {
+    aurion_tap::backend::TapFactory {
+        apps: Some(apps.clone()),
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn backend_factory(_: &AppVolumes) -> impl BackendFactory {
+    aurion_tap::backend::TapFactory::default()
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn backend_factory() -> impl BackendFactory {
+fn backend_factory(_: &AppVolumes) -> impl BackendFactory {
     struct Unsupported;
     impl BackendFactory for Unsupported {
         fn start(
@@ -51,7 +65,8 @@ struct AppState {
     /// Menu-bar "Aurion On" item, kept in sync with the settings.
     toggle_item: Mutex<Option<CheckMenuItem<Wry>>>,
     #[cfg(any(target_os = "macos", target_os = "windows"))]
-    _watcher: Mutex<Option<aurion_tap::DefaultOutputWatcher>>,
+    _watchers: Mutex<Vec<aurion_tap::DefaultOutputWatcher>>,
+    apps: AppVolumes,
 }
 
 impl AppState {
@@ -61,9 +76,14 @@ impl AppState {
 
     /// Apply, remember and reflect new settings.
     fn set(&self, settings: Settings) -> Settings {
+        let restart = self.set_app_volumes(&settings.sanitized());
         let applied = {
             let mut engine = self.engine.lock().expect("engine lock");
             engine.update(settings);
+            if restart {
+                // A different set of apps needs its own tap.
+                engine.restart();
+            }
             engine.settings().clone()
         };
         if let Some(store) = &self.store
@@ -75,6 +95,66 @@ impl AppState {
             let _ = item.set_checked(applied.enabled);
         }
         applied
+    }
+}
+
+impl AppState {
+    /// Hand the per-app volumes to the capture; `true` when it must be rebuilt.
+    #[cfg(target_os = "macos")]
+    fn set_app_volumes(&self, settings: &Settings) -> bool {
+        self.apps.set(settings.apps.adjusted())
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn set_app_volumes(&self, _: &Settings) -> bool {
+        false
+    }
+}
+
+#[derive(Serialize)]
+struct UiApp {
+    /// Bundle identifier; the key in `settings.apps.volumes`.
+    id: String,
+    name: String,
+    playing: bool,
+    /// 0..1; apps never turned down are at 1.
+    volume: f32,
+}
+
+/// Apps that have opened audio, playing ones first, plus apps with a stored volume.
+#[tauri::command]
+fn list_apps(state: State<AppState>) -> Result<Vec<UiApp>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let settings = state.settings();
+        let volume = |id: &str| settings.apps.volumes.get(id).copied().unwrap_or(1.0);
+        let mut apps: Vec<UiApp> = aurion_tap::apps::audio_apps()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .map(|a| UiApp {
+                volume: volume(&a.id),
+                id: a.id,
+                name: a.name,
+                playing: a.playing,
+            })
+            .collect();
+        for (id, name) in &settings.apps.names {
+            if !apps.iter().any(|a| &a.id == id) {
+                apps.push(UiApp {
+                    id: id.clone(),
+                    name: name.clone(),
+                    playing: false,
+                    volume: volume(id),
+                });
+            }
+        }
+        apps.sort_by(|a, b| b.playing.cmp(&a.playing).then_with(|| a.name.cmp(&b.name)));
+        Ok(apps)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = state;
+        Err("per-app volume is only available on macOS".into())
     }
 }
 
@@ -101,6 +181,8 @@ struct UiState {
     settings: Settings,
     presets: Vec<UiPreset>,
     shortcut: &'static str,
+    /// Per-app volume works on this platform.
+    apps_supported: bool,
 }
 
 fn db(peak: f32) -> Option<f32> {
@@ -126,6 +208,7 @@ fn get_state(state: State<AppState>) -> UiState {
             })
             .collect(),
         shortcut: TOGGLE_SHORTCUT,
+        apps_supported: cfg!(target_os = "macos"),
     }
 }
 
@@ -358,14 +441,34 @@ fn main() {
         .unwrap_or_default();
     // Launching Aurion means "process my audio".
     settings.enabled = true;
-    let engine = Engine::start(backend_factory(), settings.clone());
+    let apps = AppVolumes::default();
+    #[cfg(target_os = "macos")]
+    apps.set(settings.sanitized().apps.adjusted());
+    let engine = Engine::start(backend_factory(&apps), settings.clone());
 
     #[cfg(any(target_os = "macos", target_os = "windows"))]
-    let watcher = {
+    let watchers = {
+        let mut watchers = Vec::new();
         let handle = engine.handle();
-        aurion_tap::DefaultOutputWatcher::new(move || handle.device_changed())
-            .map_err(|e| eprintln!("cannot watch output devices: {e}"))
-            .ok()
+        match aurion_tap::DefaultOutputWatcher::new(move || handle.device_changed()) {
+            Ok(w) => watchers.push(w),
+            Err(e) => eprintln!("cannot watch output devices: {e}"),
+        }
+        // A turned-down app that starts or stops audio needs its tap rebuilt.
+        #[cfg(target_os = "macos")]
+        {
+            let handle = engine.handle();
+            let apps = apps.clone();
+            match aurion_tap::DefaultOutputWatcher::audio_processes(move || {
+                if apps.needs_rebuild() {
+                    handle.device_changed();
+                }
+            }) {
+                Ok(w) => watchers.push(w),
+                Err(e) => eprintln!("cannot watch audio apps: {e}"),
+            }
+        }
+        watchers
     };
 
     let state = AppState {
@@ -374,7 +477,8 @@ fn main() {
         autoeq: Mutex::new(None),
         toggle_item: Mutex::new(None),
         #[cfg(any(target_os = "macos", target_os = "windows"))]
-        _watcher: Mutex::new(watcher),
+        _watchers: Mutex::new(watchers),
+        apps,
     };
 
     tauri::Builder::default()
@@ -405,6 +509,7 @@ fn main() {
             select_headphones,
             clear_headphones,
             set_hrir,
+            list_apps,
         ])
         .setup(move |app| {
             #[cfg(target_os = "macos")]

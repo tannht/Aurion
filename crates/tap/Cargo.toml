@@ -16,7 +16,7 @@ objc2-core-foundation = { version = "0.3.2", default-features = false, features 
 objc2-core-audio = "0.3.2"
 objc2-core-audio-types = "0.3.2"
 objc2 = "0.6.5"
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSValue", "NSString", "NSUUID", "NSObject"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSValue", "NSString", "NSUUID", "NSObject"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 aurion-engine = { path = "../engine" }

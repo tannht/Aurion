@@ -10,10 +10,14 @@ use std::path::PathBuf;
 use aurion_autoeq::{Filter, FilterType};
 use aurion_dsp::ChainSettings;
 use aurion_dsp::biquad::FilterKind;
-use aurion_dsp::chain::{BASS_SHELF_HZ, MAX_CORRECTION_BANDS};
-use aurion_dsp::eq::{Band, GRAPHIC_10_FREQS, OCTAVE_Q, peak_gain_db};
+use aurion_dsp::chain::{BASS_SHELF_HZ, FIDELITY_SHELF_HZ, MAX_CORRECTION_BANDS};
+use aurion_dsp::eq::{
+    Band, GRAPHIC_10_FREQS, GRAPHIC_31_FREQS, OCTAVE_Q, THIRD_OCTAVE_Q, peak_gain_db,
+};
+use aurion_dsp::pitch::MAX_SEMITONES;
 use aurion_dsp::virtualizer::HrirSet;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// Range of the graphic EQ sliders and the bass control, in dB.
 pub const GAIN_RANGE_DB: f32 = 12.0;
@@ -58,16 +62,68 @@ impl HrirChoice {
 #[serde(default)]
 pub struct EqSettings {
     pub enabled: bool,
+    /// Use the 31 third-octave bands instead of the 10 octave bands. Each mode keeps
+    /// its own gains.
+    pub thirty_one: bool,
     /// Gains of the 10 octave bands ([`GRAPHIC_10_FREQS`]), in dB.
     pub gains_db: [f32; 10],
+    /// Gains of the 31 third-octave bands ([`GRAPHIC_31_FREQS`]), in dB.
+    pub gains_31_db: [f32; 31],
 }
 
 impl Default for EqSettings {
     fn default() -> Self {
         Self {
             enabled: false,
+            thirty_one: false,
             gains_db: [4.0, 3.0, 1.0, 0.0, -1.0, -1.0, 0.0, 2.0, 3.0, 4.0],
+            gains_31_db: [0.0; 31],
         }
+    }
+}
+
+impl EqSettings {
+    /// The bands the active mode applies (for the pre-amp estimate).
+    fn bands(&self) -> Vec<Band> {
+        if self.thirty_one {
+            GRAPHIC_31_FREQS
+                .iter()
+                .zip(self.gains_31_db)
+                .map(|(&f, g)| Band::peaking(f, THIRD_OCTAVE_Q, g))
+                .collect()
+        } else {
+            GRAPHIC_10_FREQS
+                .iter()
+                .zip(self.gains_db)
+                .map(|(&f, g)| Band::peaking(f, OCTAVE_Q, g))
+                .collect()
+        }
+    }
+}
+
+/// Per-app volume (macOS). Apps are keyed by bundle identifier; an app missing
+/// from `volumes` plays at full volume.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppVolumes {
+    pub enabled: bool,
+    /// Bundle identifier → volume, 0..1.
+    pub volumes: BTreeMap<String, f32>,
+    /// Bundle identifier → display name, so apps that are not running can still be listed.
+    pub names: BTreeMap<String, String>,
+}
+
+impl AppVolumes {
+    /// Apps that need their own tap: switched on and not at full volume.
+    pub fn adjusted(&self) -> BTreeMap<String, f32> {
+        if !self.enabled {
+            return BTreeMap::new();
+        }
+        self.volumes
+            .iter()
+            .filter(|(_, v)| **v < 1.0)
+            .map(|(k, v)| (k.clone(), *v))
+            .collect()
     }
 }
 
@@ -197,6 +253,10 @@ pub struct Settings {
     pub eq: EqSettings,
     /// Low-shelf gain in dB.
     pub bass: Level,
+    /// High-shelf ("air") gain in dB.
+    pub fidelity: Level,
+    /// Pitch shift in semitones.
+    pub pitch: Level,
     pub surround: SurroundSettings,
     /// Stereo width: 0 = mono, 1 = unchanged, 2 = extra wide.
     pub width: Level,
@@ -206,6 +266,8 @@ pub struct Settings {
     pub boost: Level,
     /// Limiter ceiling in dBFS.
     pub ceiling_db: f32,
+    /// Per-app volume; not part of presets.
+    pub apps: AppVolumes,
 }
 
 impl Default for Settings {
@@ -215,12 +277,15 @@ impl Default for Settings {
             correction: CorrectionSettings::default(),
             eq: EqSettings::default(),
             bass: Level::new(6.0),
+            fidelity: Level::new(4.0),
+            pitch: Level::new(-2.0),
             surround: SurroundSettings::default(),
             width: Level::new(1.5),
             ambience: AmbienceSettings::default(),
             night_mode: false,
             boost: Level::new(6.0),
             ceiling_db: -0.3,
+            apps: AppVolumes::default(),
         }
     }
 }
@@ -241,7 +306,32 @@ impl Settings {
         for (g, dg) in s.eq.gains_db.iter_mut().zip(d.eq.gains_db) {
             *g = clamp(*g, -GAIN_RANGE_DB, GAIN_RANGE_DB, dg);
         }
+        for g in &mut s.eq.gains_31_db {
+            *g = clamp(*g, -GAIN_RANGE_DB, GAIN_RANGE_DB, 0.0);
+        }
         s.bass.amount = clamp(s.bass.amount, -GAIN_RANGE_DB, GAIN_RANGE_DB, d.bass.amount);
+        s.fidelity.amount = clamp(
+            s.fidelity.amount,
+            -GAIN_RANGE_DB,
+            GAIN_RANGE_DB,
+            d.fidelity.amount,
+        );
+        s.pitch.amount = clamp(
+            s.pitch.amount,
+            -MAX_SEMITONES,
+            MAX_SEMITONES,
+            d.pitch.amount,
+        );
+        // An entry without a name predates bundle-identifier keys (or is corrupt): drop it.
+        let names = &s.apps.names;
+        s.apps
+            .volumes
+            .retain(|k, v| !k.is_empty() && v.is_finite() && names.contains_key(k));
+        let volumes = &s.apps.volumes;
+        s.apps.names.retain(|k, _| volumes.contains_key(k));
+        for v in s.apps.volumes.values_mut() {
+            *v = v.clamp(0.0, 1.0);
+        }
         s.surround.intensity = clamp(s.surround.intensity, 0.0, 1.0, d.surround.intensity);
         s.width.amount = clamp(s.width.amount, 0.0, 2.0, d.width.amount);
         s.ambience.mix = clamp(s.ambience.mix, 0.0, 1.0, d.ambience.mix);
@@ -270,8 +360,12 @@ impl Settings {
         let s = self.sanitized();
         let mut c = ChainSettings {
             eq_enabled: s.eq.enabled,
+            eq_31: s.eq.thirty_one,
             eq_gains_db: s.eq.gains_db,
+            eq_gains_31_db: s.eq.gains_31_db,
             bass_db: s.bass.effective(0.0),
+            fidelity_db: s.fidelity.effective(0.0),
+            pitch_semitones: s.pitch.effective(0.0),
             virtualizer_enabled: s.surround.enabled,
             width: s.width.effective(1.0),
             ambience_enabled: s.ambience.enabled,
@@ -291,15 +385,18 @@ impl Settings {
         }
         c.correction_len = correction.len();
 
-        // The pre-amp covers the combined boost of correction, EQ and bass.
+        // The pre-amp covers the combined boost of correction, EQ and the shelves.
         let mut bands = correction;
         if s.eq.enabled {
-            bands.extend(
-                GRAPHIC_10_FREQS
-                    .iter()
-                    .zip(s.eq.gains_db)
-                    .map(|(&f, g)| Band::peaking(f, OCTAVE_Q, g)),
-            );
+            bands.extend(s.eq.bands());
+        }
+        if c.fidelity_db != 0.0 {
+            bands.push(Band::new(
+                FilterKind::HighShelf,
+                FIDELITY_SHELF_HZ,
+                0.707,
+                c.fidelity_db,
+            ));
         }
         if c.bass_db != 0.0 {
             bands.push(Band::new(
@@ -318,6 +415,7 @@ impl Settings {
     pub fn with_preset(&self, preset: &Settings) -> Settings {
         Settings {
             correction: self.correction.clone(),
+            apps: self.apps.clone(),
             surround: SurroundSettings {
                 hrir: self.surround.hrir.clone(),
                 ..preset.surround.clone()
@@ -337,10 +435,15 @@ impl Settings {
             None => String::new(),
         };
         format!(
-            "{correction}EQ {}  Bass {} ({:+.0} dB)  3D {} ({:.0}%)  Wide {}  Ambience {} ({:.0}%)  Night {}  Boost {} ({:+.0} dB)",
+            "{correction}EQ {}{}  Bass {} ({:+.0} dB)  Fidelity {} ({:+.0} dB)  Pitch {} ({:+.1} st)  3D {} ({:.0}%)  Wide {}  Ambience {} ({:.0}%)  Night {}  Boost {} ({:+.0} dB)",
             on(self.eq.enabled),
+            if self.eq.thirty_one { " (31)" } else { "" },
             on(self.bass.enabled),
             self.bass.amount,
+            on(self.fidelity.enabled),
+            self.fidelity.amount,
+            on(self.pitch.enabled),
+            self.pitch.amount,
             on(self.surround.enabled),
             self.surround.intensity * 100.0,
             on(self.width.enabled),
@@ -353,12 +456,14 @@ impl Settings {
     }
 
     /// Turn on the effects named in a comma-separated list
-    /// (`eq,bass,3d,wide,ambience,night,boost`).
+    /// (`eq,bass,fidelity,pitch,3d,wide,ambience,night,boost`).
     pub fn enable_effects(&mut self, list: &str) -> Result<(), String> {
         for name in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
             match name {
                 "eq" => self.eq.enabled = true,
                 "bass" => self.bass.enabled = true,
+                "fidelity" => self.fidelity.enabled = true,
+                "pitch" => self.pitch.enabled = true,
                 "3d" => self.surround.enabled = true,
                 "wide" => self.width.enabled = true,
                 "ambience" => self.ambience.enabled = true,
@@ -366,7 +471,7 @@ impl Settings {
                 "boost" => self.boost.enabled = true,
                 other => {
                     return Err(format!(
-                        "unknown effect '{other}' (use eq,bass,3d,wide,ambience,night,boost)"
+                        "unknown effect '{other}' (use eq,bass,fidelity,pitch,3d,wide,ambience,night,boost)"
                     ));
                 }
             }
@@ -408,6 +513,48 @@ mod tests {
         s.bass.amount = -6.0;
         s.eq.enabled = false;
         assert_eq!(s.chain_settings().preamp_db, 0.0);
+    }
+
+    #[test]
+    fn preamp_follows_the_active_eq_mode() {
+        let mut s = Settings::default();
+        s.eq.enabled = true;
+        s.eq.gains_db = [0.0; 10];
+        assert_eq!(s.chain_settings().preamp_db, 0.0);
+        s.eq.thirty_one = true;
+        s.eq.gains_31_db[10] = 6.0;
+        s.eq.gains_31_db[11] = 6.0;
+        let c = s.chain_settings();
+        assert!(c.eq_31 && c.preamp_db < -6.0, "{}", c.preamp_db);
+        s.fidelity.enabled = true;
+        assert!(s.chain_settings().fidelity_db > 0.0);
+    }
+
+    #[test]
+    fn app_volumes_only_tap_turned_down_apps() {
+        let mut a = AppVolumes::default();
+        a.volumes.insert("com.apple.Music".into(), 0.5);
+        a.volumes.insert("com.spotify.client".into(), 1.0);
+        assert!(a.adjusted().is_empty(), "off");
+        a.enabled = true;
+        assert_eq!(a.adjusted().keys().collect::<Vec<_>>(), ["com.apple.Music"]);
+    }
+
+    #[test]
+    fn app_volumes_without_a_name_are_dropped() {
+        let mut s = Settings::default();
+        s.apps.volumes.insert("Orca Agents".into(), 0.8);
+        s.apps.volumes.insert("com.apple.Music".into(), 0.5);
+        s.apps
+            .names
+            .insert("com.apple.Music".into(), "Music".into());
+        s.apps.names.insert("com.gone.App".into(), "Gone".into());
+        let c = s.sanitized();
+        assert_eq!(
+            c.apps.volumes.keys().collect::<Vec<_>>(),
+            ["com.apple.Music"]
+        );
+        assert_eq!(c.apps.names.keys().collect::<Vec<_>>(), ["com.apple.Music"]);
     }
 
     #[test]
@@ -514,7 +661,8 @@ mod tests {
     #[test]
     fn effect_list_parsing() {
         let mut s = Settings::default();
-        s.enable_effects("3d, night").unwrap();
+        s.enable_effects("3d, night, pitch").unwrap();
+        assert!(s.pitch.enabled);
         assert!(s.surround.enabled && s.night_mode && !s.eq.enabled);
         assert!(s.enable_effects("nope").is_err());
     }

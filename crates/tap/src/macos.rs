@@ -30,10 +30,10 @@ use objc2_core_audio::{
     CATapMuteBehavior, kAudioDevicePropertyDeviceUID, kAudioDevicePropertyNominalSampleRate,
     kAudioDevicePropertyStreamConfiguration, kAudioDevicePropertyStreams,
     kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDevices,
-    kAudioHardwarePropertyTapList, kAudioHardwarePropertyTranslatePIDToProcessObject,
-    kAudioObjectPropertyElementMain, kAudioObjectPropertyScopeGlobal,
-    kAudioObjectPropertyScopeInput, kAudioObjectPropertyScopeOutput, kAudioObjectSystemObject,
-    kAudioStreamPropertyVirtualFormat,
+    kAudioHardwarePropertyProcessObjectList, kAudioHardwarePropertyTapList,
+    kAudioHardwarePropertyTranslatePIDToProcessObject, kAudioObjectPropertyElementMain,
+    kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeInput,
+    kAudioObjectPropertyScopeOutput, kAudioObjectSystemObject, kAudioStreamPropertyVirtualFormat,
 };
 use objc2_core_audio_types::{
     AudioBuffer, AudioBufferList, AudioStreamBasicDescription, AudioTimeStamp,
@@ -43,6 +43,7 @@ use objc2_core_foundation::{CFRetained, CFString};
 use objc2_foundation::{NSArray, NSNumber, NSString};
 
 use crate::aggregate::{AggregateSpec, UID_PREFIX};
+use crate::apps::{AppVolumeControl, LiveApp};
 use crate::render::{InputBuffer, Meters, OutputBuffer, Renderer};
 
 /// Upper bound on the streams of one aggregate device handled by the IO callback.
@@ -110,7 +111,7 @@ impl fmt::Display for TapError {
 
 impl std::error::Error for TapError {}
 
-type Result<T> = std::result::Result<T, TapError>;
+pub(crate) type Result<T> = std::result::Result<T, TapError>;
 
 fn check(call: &'static str, status: i32) -> Result<()> {
     if status == 0 {
@@ -132,7 +133,7 @@ fn address(
 }
 
 /// Read a fixed-size property.
-fn get<T: Copy, Q>(
+pub(crate) fn get<T: Copy, Q>(
     object: AudioObjectID,
     selector: AudioObjectPropertySelector,
     scope: AudioObjectPropertyScope,
@@ -162,7 +163,7 @@ fn get<T: Copy, Q>(
 }
 
 /// Read a variable-size property into 8-byte aligned storage.
-fn get_bytes(
+pub(crate) fn get_bytes(
     object: AudioObjectID,
     selector: AudioObjectPropertySelector,
     scope: AudioObjectPropertyScope,
@@ -195,7 +196,7 @@ fn get_bytes(
 }
 
 /// Size in bytes of a property's current value.
-fn get_size(
+pub(crate) fn get_size(
     object: AudioObjectID,
     selector: AudioObjectPropertySelector,
     scope: AudioObjectPropertyScope,
@@ -401,6 +402,8 @@ unsafe extern "C-unwind" fn io_proc(
 /// A running system-wide capture. Dropping it restores normal audio.
 pub struct SystemTap {
     tap: AudioObjectID,
+    /// Taps of apps with their own volume.
+    app_taps: Vec<AudioObjectID>,
     aggregate: AudioObjectID,
     proc_id: AudioDeviceIOProcID,
     running: bool,
@@ -428,8 +431,19 @@ impl SystemTap {
         settings: ChainSettings,
         hrirs: impl FnOnce(f32) -> std::result::Result<HrirSet, String>,
     ) -> Result<Self> {
+        Self::start_with_apps(settings, hrirs, None)
+    }
+
+    /// Like [`start_with_hrirs`](Self::start_with_hrirs), giving each app that
+    /// `apps` turns down its own tap and volume.
+    pub fn start_with_apps(
+        settings: ChainSettings,
+        hrirs: impl FnOnce(f32) -> std::result::Result<HrirSet, String>,
+        apps: Option<&AppVolumeControl>,
+    ) -> Result<Self> {
         let mut tap = Self {
             tap: 0,
+            app_taps: Vec::new(),
             aggregate: 0,
             proc_id: None,
             running: false,
@@ -440,7 +454,7 @@ impl SystemTap {
             info: String::new(),
         };
         // On error, `tap` is dropped here and undoes whatever was already created.
-        tap.build(settings, hrirs)?;
+        tap.build(settings, hrirs, apps)?;
         Ok(tap)
     }
 
@@ -448,7 +462,9 @@ impl SystemTap {
         &mut self,
         settings: ChainSettings,
         hrirs: impl FnOnce(f32) -> std::result::Result<HrirSet, String>,
+        apps: Option<&AppVolumeControl>,
     ) -> Result<()> {
+        let planned = apps.map(AppVolumeControl::plan).unwrap_or_default();
         let output = default_output_device()?;
         let output_uid = get_string(output, kAudioDevicePropertyDeviceUID)?;
         let pid = std::process::id() as i32;
@@ -459,11 +475,57 @@ impl SystemTap {
             Some(&pid),
         )?;
 
-        // 1. The tap: all processes except ours, muted at the source while tapped.
         if own_process == 0 {
             return Err(TapError::OwnProcessNotFound);
         }
-        let excluded = NSArray::from_retained_slice(&[NSNumber::new_u32(own_process)]);
+
+        // 1. One tap per turned-down app, holding all of its processes. An app whose
+        //    processes went away meanwhile is skipped (it plays at full volume until
+        //    the process watcher triggers the next rebuild).
+        let mut app_tap_uids = Vec::new();
+        let mut live = Vec::new();
+        let mut skipped = Vec::new();
+        for (app, volume) in planned {
+            let objects: Vec<_> = app.objects.iter().copied().map(NSNumber::new_u32).collect();
+            let objects = NSArray::from_retained_slice(&objects);
+            let mut id: AudioObjectID = 0;
+            // SAFETY: plain Objective-C object construction and property setters.
+            let created = unsafe {
+                let desc = CATapDescription::initStereoMixdownOfProcesses(
+                    CATapDescription::alloc(),
+                    &objects,
+                );
+                desc.setName(&NSString::from_str(&format!("Aurion: {}", app.name)));
+                desc.setPrivate(true);
+                desc.setMuteBehavior(CATapMuteBehavior::MutedWhenTapped);
+                check(
+                    "AudioHardwareCreateProcessTap",
+                    AudioHardwareCreateProcessTap(Some(&desc), &mut id),
+                )
+                .map(|()| desc.UUID().UUIDString().to_string())
+            };
+            match created {
+                Ok(uid) => {
+                    self.app_taps.push(id);
+                    app_tap_uids.push(uid);
+                    live.push(LiveApp {
+                        id: app.id,
+                        name: app.name,
+                        objects: app.objects,
+                        gain: AppVolumeControl::new_gain(volume),
+                    });
+                }
+                Err(e) => skipped.push(format!("{} ({e})", app.name)),
+            }
+        }
+
+        // 1b. The system-wide tap: all processes except ours and those tapped above,
+        //     muted at the source while tapped.
+        let excluded: Vec<_> = std::iter::once(own_process)
+            .chain(live.iter().flat_map(|app| app.objects.iter().copied()))
+            .map(NSNumber::new_u32)
+            .collect();
+        let excluded = NSArray::from_retained_slice(&excluded);
         // SAFETY: plain Objective-C object construction and property setters.
         let tap_uid = unsafe {
             let desc = CATapDescription::initStereoGlobalTapButExcludeProcesses(
@@ -479,9 +541,11 @@ impl SystemTap {
             )?;
             desc.UUID().UUIDString().to_string()
         };
+        let mut tap_uids = vec![tap_uid.clone()];
+        tap_uids.extend(app_tap_uids);
 
-        // 2. The aggregate device joining the tap and the real output.
-        let spec = AggregateSpec::new(&output_uid, &tap_uid);
+        // 2. The aggregate device joining the taps and the real output.
+        let spec = AggregateSpec::new(&output_uid, &tap_uids);
         let dict = spec.to_cf_dictionary();
         // SAFETY: the dictionary follows the aggregate-device description schema.
         check("AudioHardwareCreateAggregateDevice", unsafe {
@@ -494,12 +558,16 @@ impl SystemTap {
         require_float_streams(self.aggregate, kAudioObjectPropertyScopeInput, "input")?;
         require_float_streams(self.aggregate, kAudioObjectPropertyScopeOutput, "output")?;
         let aggregate_inputs = input_channels(self.aggregate)?;
-        if aggregate_inputs < TAP_CHANNELS {
+        let tap_channels = TAP_CHANNELS * tap_uids.len();
+        if aggregate_inputs < tap_channels {
             return Err(TapError::MissingTapChannels {
                 found: aggregate_inputs,
             });
         }
-        let input_offset = aggregate_inputs - TAP_CHANNELS;
+        // shortcut: assumes the taps' channels follow the device's own inputs in
+        // tap-list order (what Core Audio does today); map streams to taps if that
+        // ever changes.
+        let input_offset = aggregate_inputs - tap_channels;
         let sample_rate: f64 = get::<_, ()>(
             self.aggregate,
             kAudioDevicePropertyNominalSampleRate,
@@ -510,6 +578,17 @@ impl SystemTap {
         let hrirs = hrirs(sr).map_err(TapError::Hrir)?;
         let (mut renderer, mut tx) = Renderer::new(Chain::new(sr, &hrirs), MAX_FRAMES);
         renderer.set_input_offset(input_offset);
+        renderer.set_sources(
+            sr,
+            live.iter()
+                .enumerate()
+                .map(|(i, app)| (input_offset + TAP_CHANNELS * (i + 1), Arc::clone(&app.gain)))
+                .collect(),
+        );
+        let app_names: Vec<String> = live.iter().map(|a| a.name.clone()).collect();
+        if let Some(apps) = apps {
+            apps.attach(live);
+        }
         self.meters = renderer.meters();
         let _ = tx.push(settings);
         self.settings = Some(tx);
@@ -539,8 +618,15 @@ impl SystemTap {
             objc2_core_audio::kAudioDevicePropertyDeviceNameCFString,
         )
         .unwrap_or_else(|_| output_uid.clone());
+        let mut per_app = String::new();
+        if !app_names.is_empty() {
+            per_app += &format!(", own volume: {}", app_names.join(", "));
+        }
+        if !skipped.is_empty() {
+            per_app += &format!(", not tapped: {}", skipped.join(", "));
+        }
         self.info = format!(
-            "output \"{output_name}\" ({output_uid}), {sample_rate} Hz, {aggregate_inputs} input ch (tap at {input_offset}), tap {tap_uid}, aggregate {}",
+            "output \"{output_name}\" ({output_uid}), {sample_rate} Hz, {aggregate_inputs} input ch (tap at {input_offset}), tap {tap_uid}, aggregate {}{per_app}",
             spec.uid
         );
         Ok(())
@@ -587,6 +673,9 @@ impl Drop for SystemTap {
             if self.tap != 0 {
                 AudioHardwareDestroyProcessTap(self.tap);
             }
+            for &tap in &self.app_taps {
+                AudioHardwareDestroyProcessTap(tap);
+            }
             if !self.state.is_null() {
                 drop(Box::from_raw(self.state));
             }
@@ -616,6 +705,7 @@ unsafe extern "C-unwind" fn default_output_listener(
 /// The callback runs on a Core Audio thread and should only post a message.
 pub struct DefaultOutputWatcher {
     callback: *mut DeviceCallback,
+    selector: AudioObjectPropertySelector,
 }
 
 // SAFETY: the pointer is only shared with Core Audio and freed in Drop after the
@@ -624,12 +714,22 @@ unsafe impl Send for DefaultOutputWatcher {}
 
 impl DefaultOutputWatcher {
     pub fn new(callback: impl Fn() + Send + Sync + 'static) -> Result<Self> {
+        Self::watch(kAudioHardwarePropertyDefaultOutputDevice, callback)
+    }
+
+    /// Calls a function whenever the list of processes using audio changes (an
+    /// app opens or closes audio). Same threading rules as [`new`](Self::new).
+    pub fn audio_processes(callback: impl Fn() + Send + Sync + 'static) -> Result<Self> {
+        Self::watch(kAudioHardwarePropertyProcessObjectList, callback)
+    }
+
+    fn watch(
+        selector: AudioObjectPropertySelector,
+        callback: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Self> {
         let boxed: DeviceCallback = Box::new(callback);
         let callback = Box::into_raw(Box::new(boxed));
-        let addr = address(
-            kAudioHardwarePropertyDefaultOutputDevice,
-            kAudioObjectPropertyScopeGlobal,
-        );
+        let addr = address(selector, kAudioObjectPropertyScopeGlobal);
         // SAFETY: the callback pointer stays valid until Drop removes the listener.
         let status = unsafe {
             AudioObjectAddPropertyListener(
@@ -644,16 +744,13 @@ impl DefaultOutputWatcher {
             drop(unsafe { Box::from_raw(callback) });
             return Err(e);
         }
-        Ok(Self { callback })
+        Ok(Self { callback, selector })
     }
 }
 
 impl Drop for DefaultOutputWatcher {
     fn drop(&mut self) {
-        let addr = address(
-            kAudioHardwarePropertyDefaultOutputDevice,
-            kAudioObjectPropertyScopeGlobal,
-        );
+        let addr = address(self.selector, kAudioObjectPropertyScopeGlobal);
         // SAFETY: same object/address/function/client as registered. Core Audio waits
         // for in-flight listener calls before removal returns.
         unsafe {

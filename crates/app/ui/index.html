@@ -7,135 +7,244 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="top">
-    <div class="title-row">
-      <h1>Aurion</h1>
-      <label class="switch big" title="Turn Aurion on or off">
-        <input type="checkbox" id="enabled">
-        <span></span>
-      </label>
-    </div>
-    <p id="status" class="status">Starting…</p>
-    <p id="warning" class="warning" hidden></p>
-    <button id="restart" class="small" hidden>Try again</button>
-    <div class="meters" aria-label="Signal levels">
-      <div class="meter"><span>In</span><div class="bar"><i id="meter-in"></i></div></div>
-      <div class="meter"><span>Out</span><div class="bar"><i id="meter-out"></i></div></div>
-    </div>
+  <!-- Inline icon set (drawn for Aurion). -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-logo" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M14.53 9.88a3.3 3.3 0 0 1 0 4.24M15.98 8.66a5.2 5.2 0 0 1 0 6.68M17.28 7.25a7.1 7.1 0 0 1 0 9.5M9.47 9.88a3.3 3.3 0 0 0 0 4.24M8.02 8.66a5.2 5.2 0 0 0 0 6.68M6.72 7.25a7.1 7.1 0 0 0 0 9.5"/></g><circle cx="12" cy="12" r="1.5" fill="currentColor"/></symbol>
+      <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="18" cy="12" r="1.8" fill="currentColor"/></symbol>
+      <symbol id="i-headphones" viewBox="0 0 24 24"><path d="M4 15v-3a8 8 0 0 1 16 0v3" fill="none" stroke="currentColor" stroke-width="2"/><rect x="3" y="14" width="5" height="7" rx="2" fill="currentColor"/><rect x="16" y="14" width="5" height="7" rx="2" fill="currentColor"/></symbol>
+      <symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 2.5 20.5 7v10L12 21.5 3.5 17V7z M3.5 7 12 11.5 20.5 7 M12 11.5v10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+      <symbol id="i-ambience" viewBox="0 0 24 24"><path d="M4 20a16 16 0 0 1 16-16M4 20a11 11 0 0 1 11-11M4 20a6 6 0 0 1 6-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+      <symbol id="i-bass" viewBox="0 0 24 24"><path d="M2 12h3l2-6 3 13 3-10 2 6 2-3h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-width" viewBox="0 0 24 24"><path d="M3 12h18M3 12l4-4M3 12l4 4M21 12l-4-4M21 12l-4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="2" fill="currentColor"/></symbol>
+      <symbol id="i-fidelity" viewBox="0 0 24 24"><path d="M2 12h5l1.5-3 2 8 2.5-14 2.5 14 2-8 1.5 3h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-pitch" viewBox="0 0 24 24"><path d="M10 17V5l6-1.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="7.5" cy="17.5" r="2.8" fill="currentColor"/><path d="M19 9v10M16.5 11.5 19 9l2.5 2.5M16.5 16.5 19 19l2.5-2.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-apps" viewBox="0 0 24 24"><path d="M16.5 6.2A8 8 0 1 0 19 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M12 12l5-5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="21.5" cy="8" r="1.4" fill="currentColor"/><circle cx="21.5" cy="13" r="1.4" fill="currentColor"/></symbol>
+      <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/></symbol>
+      <symbol id="i-night" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+      <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M6 4v16M12 4v16M18 4v16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><rect x="3" y="13" width="6" height="3" rx="1" fill="currentColor"/><rect x="9" y="7" width="6" height="3" rx="1" fill="currentColor"/><rect x="15" y="11" width="6" height="3" rx="1" fill="currentColor"/></symbol>
+      <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4 20c1.5-4 4.5-5.5 8-5.5s6.5 1.5 8 5.5" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+      <symbol id="i-preset" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 11v6M12 7.5v.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+      <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-head" viewBox="0 0 48 48"><!-- top view, facing the front speakers --><ellipse cx="10.5" cy="25" rx="3" ry="5" fill="#6878ad"/><ellipse cx="37.5" cy="25" rx="3" ry="5" fill="#6878ad"/><path d="M21 11.5l3-5 3 5z" fill="#6878ad"/><circle cx="24" cy="25" r="13.5" fill="#4a5a8c"/></symbol>
+    </defs>
+  </svg>
+
+  <header class="titlebar" data-tauri-drag-region>
+    <h1 data-tauri-drag-region>Aurion</h1>
+    <button id="menu-btn" class="dots" aria-haspopup="true" aria-expanded="false" title="Menu"><svg><use href="#i-dots"/></svg></button>
   </header>
 
-  <main>
-    <section class="card">
-      <div class="card-head">
-        <h2>Presets</h2>
-      </div>
-      <div class="row">
-        <select id="preset" aria-label="Preset"></select>
-        <button id="preset-delete" class="small" title="Delete this user preset">Delete</button>
-      </div>
-      <div class="row">
-        <input id="preset-name" type="text" placeholder="Save current settings as…" maxlength="60">
-        <button id="preset-save" class="small">Save</button>
-      </div>
-    </section>
+  <section class="toolbar">
+    <button id="enabled" class="brand" role="switch" aria-checked="false" title="Turn Aurion on or off">
+      <span class="app-icon"><svg><use href="#i-logo"/></svg></span>
+      <span class="brand-text">Aurion<br><b id="enabled-label">OFF</b></span>
+    </button>
+    <span class="divider"></span>
+    <button class="boost-toggle" data-toggle="boost.enabled" title="Volume boost on/off">Volume Boost</button>
+    <input class="boost-slider" type="range" min="0" max="12" step="0.5" data-path="boost.amount" data-format="db" aria-label="Volume boost">
+    <output class="boost-value" data-for="boost.amount"></output>
+    <span class="grow"></span>
+    <button id="output-btn" class="pill" aria-haspopup="true" aria-expanded="false">Output <svg><use href="#i-headphones"/></svg></button>
+    <button id="apps-btn" class="pill" aria-haspopup="true" aria-expanded="false" hidden>Apps <svg class="apps-icon"><use href="#i-apps"/></svg></button>
+  </section>
 
-    <section class="card">
-      <div class="card-head">
-        <h2>Headphones</h2>
-        <label class="switch" title="Headphone correction on/off"><input type="checkbox" data-path="correction.enabled"><span></span></label>
+  <section class="effects">
+    <div class="fx-col">
+    <div class="fx fx-3d" data-toggle="surround.enabled" tabindex="0" role="switch" aria-label="3D Surround">
+      <span class="fx-value"><output data-for="surround.intensity"></output></span>
+      <div class="knob-wrap">
+        <div class="knob" data-path="surround.intensity" data-min="0" data-max="1" data-format="percent" aria-label="3D intensity"></div>
+        <svg class="knob-icon"><use href="#i-cube"/></svg>
+        <span class="pm minus">−</span><span class="pm plus">+</span>
       </div>
-      <p id="hp-current" class="muted">No headphone correction selected.</p>
-      <div class="row">
-        <input id="hp-query" type="search" placeholder="Search your headphones, e.g. HD 600" autocomplete="off">
-        <button id="hp-clear" class="small" title="Remove headphone correction">Clear</button>
+    </div>
+    <!-- outside the switch: a button inside role=switch is hidden from accessibility APIs -->
+    <span class="fx-label"><span id="surround-name">3D Surround</span> <button id="surround-open" class="go" title="3D Surround settings" aria-label="3D Surround settings"><svg><use href="#i-arrow"/></svg></button></span>
+    </div>
+    <span class="fx-divider"></span>
+    <div class="fx" data-toggle="ambience.enabled" tabindex="0" role="switch">
+      <span class="fx-value"><output data-for="ambience.mix"></output></span>
+      <div class="knob-wrap">
+        <div class="knob" data-path="ambience.mix" data-min="0" data-max="0.6" data-format="percent" aria-label="Ambience amount"></div>
+        <svg class="knob-icon"><use href="#i-ambience"/></svg>
       </div>
-      <ul id="hp-results" class="results" hidden></ul>
-      <p class="credit">Correction data from AutoEq by Jaakko Pasanen (github.com/jaakkopasanen/AutoEq, MIT licence).</p>
-    </section>
+      <span class="fx-label">Ambience</span>
+    </div>
+    <div class="fx" data-toggle="bass.enabled" tabindex="0" role="switch">
+      <span class="fx-value"><output data-for="bass.amount"></output></span>
+      <div class="knob-wrap">
+        <div class="knob" data-path="bass.amount" data-min="-12" data-max="12" data-format="db" aria-label="Bass level"></div>
+        <svg class="knob-icon"><use href="#i-bass"/></svg>
+      </div>
+      <span class="fx-label">Bass</span>
+    </div>
+    <div class="fx" data-toggle="fidelity.enabled" tabindex="0" role="switch" title="Brighter, clearer highs (high shelf at 6 kHz)">
+      <span class="fx-value"><output data-for="fidelity.amount"></output></span>
+      <div class="knob-wrap">
+        <div class="knob" data-path="fidelity.amount" data-min="0" data-max="12" data-format="db" aria-label="Fidelity"></div>
+        <svg class="knob-icon"><use href="#i-fidelity"/></svg>
+      </div>
+      <span class="fx-label">Fidelity</span>
+    </div>
+    <div class="fx" data-toggle="width.enabled" tabindex="0" role="switch">
+      <span class="fx-value"><output data-for="width.amount"></output></span>
+      <div class="knob-wrap">
+        <div class="knob" data-path="width.amount" data-min="0" data-max="2" data-format="percent" aria-label="Stereo width"></div>
+        <svg class="knob-icon"><use href="#i-width"/></svg>
+      </div>
+      <span class="fx-label">Spatial Stereo</span>
+    </div>
+    <div class="fx" data-toggle="night_mode" tabindex="0" role="switch">
+      <span class="fx-value"></span>
+      <div class="knob-wrap"><svg class="knob-icon"><use href="#i-night"/></svg></div>
+      <span class="fx-label">Night Mode</span>
+    </div>
+    <div class="fx" data-toggle="pitch.enabled" tabindex="0" role="switch" title="Shift all audio up or down in pitch">
+      <span class="fx-value"><output data-for="pitch.amount"></output></span>
+      <div class="knob-wrap">
+        <div class="knob" data-path="pitch.amount" data-min="-12" data-max="12" data-format="semitones" aria-label="Pitch in semitones"></div>
+        <svg class="knob-icon"><use href="#i-pitch"/></svg>
+      </div>
+      <span class="fx-label">Pitch</span>
+    </div>
+  </section>
 
-    <section class="card">
-      <div class="card-head">
-        <h2>Equalizer</h2>
-        <label class="switch"><input type="checkbox" data-path="eq.enabled"><span></span></label>
+  <div id="ambience-extra" class="extra" hidden>
+    <span class="extra-title">Ambience</span>
+    <label>Room size <input type="range" min="0" max="1" step="0.01" data-path="ambience.size" data-format="percent"><output data-for="ambience.size"></output></label>
+    <label>Decay <input type="range" min="0.3" max="5" step="0.1" data-path="ambience.decay_s" data-format="seconds"><output data-for="ambience.decay_s"></output></label>
+  </div>
+
+  <main class="body">
+    <div class="row hp-row">
+      <button class="round-btn" data-toggle="correction.enabled" title="Headphone EQ on/off"><svg><use href="#i-headphones"/></svg></button>
+      <h2>Headphone EQ</h2>
+      <div class="hp-search">
+        <input id="hp-query" type="search" placeholder="Search for Headphones" autocomplete="off" aria-label="Search for headphones">
+        <button id="hp-query-clear" class="in-field" title="Clear search"><svg><use href="#i-search"/></svg></button>
+        <ul id="hp-results" class="results" hidden></ul>
       </div>
+      <span id="hp-current" class="hp-current"></span>
+      <button id="hp-clear" class="link" title="Remove headphone correction">Remove</button>
+      <span class="info" title="Correction data from AutoEq by Jaakko Pasanen (github.com/jaakkopasanen/AutoEq, MIT licence)."><svg><use href="#i-info"/></svg></span>
+    </div>
+
+    <div class="row eq-row">
+      <button class="round-btn" data-toggle="eq.enabled" title="Equalizer on/off"><svg><use href="#i-sliders"/></svg></button>
+      <h2>Equalizer</h2>
+      <div class="seg" role="group" aria-label="Equalizer bands"><button data-bands="10">10 Bands</button><button data-bands="31">31 Bands</button></div>
+      <button id="eq-flat" class="icon-btn" title="Reset to flat"><svg><use href="#i-reset"/></svg></button>
+      <span class="grow"></span>
+      <button id="preset-save" class="star" title="Save current settings as a preset"><svg><use href="#i-star"/></svg></button>
+      <div class="preset-picker">
+        <button id="preset-btn" class="select" aria-haspopup="listbox" aria-expanded="false">
+          <svg id="preset-icon"><use href="#i-preset"/></svg>
+          <span id="preset-current">Presets</span>
+          <svg class="chev"><use href="#i-chevron"/></svg>
+        </button>
+        <div id="preset-menu" class="dropdown" hidden>
+          <div class="dropdown-head">
+            <div class="seg seg-btns" role="tablist">
+              <button data-filter="all" class="on" role="tab">All</button>
+              <button data-filter="mine" role="tab" title="My presets" aria-label="My presets"><svg><use href="#i-user"/></svg></button>
+            </div>
+            <button id="preset-close" class="icon-btn flip" title="Close"><svg><use href="#i-chevron"/></svg></button>
+          </div>
+          <ul id="preset-list" role="listbox"></ul>
+          <button id="preset-edit" class="dropdown-foot">Edit</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="eq-stage">
       <div id="eq" class="eq"></div>
-      <div class="row end"><button id="eq-flat" class="small">Flat</button></div>
-    </section>
-
-    <section class="card">
-      <div class="card-head">
-        <h2>3D Surround</h2>
-        <label class="switch"><input type="checkbox" data-path="surround.enabled"><span></span></label>
+      <div class="level" aria-label="Output level">
+        <div class="level-scale"></div>
+        <i id="level-mark" class="level-mark"></i>
       </div>
-      <label class="slider">Intensity <output data-for="surround.intensity"></output>
-        <input type="range" min="0" max="1" step="0.01" data-path="surround.intensity" data-format="percent">
-      </label>
-      <div class="row">
-        <span id="hrir-label" class="muted grow"></span>
-        <button id="hrir-choose" class="small">Choose SOFA…</button>
-        <button id="hrir-default" class="small">Built-in</button>
-      </div>
-    </section>
-
-    <section class="card">
-      <div class="card-head">
-        <h2>Bass</h2>
-        <label class="switch"><input type="checkbox" data-path="bass.enabled"><span></span></label>
-      </div>
-      <label class="slider">Level <output data-for="bass.amount"></output>
-        <input type="range" min="-12" max="12" step="0.5" data-path="bass.amount" data-format="db">
-      </label>
-    </section>
-
-    <section class="card">
-      <div class="card-head">
-        <h2>Ambience</h2>
-        <label class="switch"><input type="checkbox" data-path="ambience.enabled"><span></span></label>
-      </div>
-      <label class="slider">Amount <output data-for="ambience.mix"></output>
-        <input type="range" min="0" max="0.6" step="0.01" data-path="ambience.mix" data-format="percent">
-      </label>
-      <label class="slider">Room size <output data-for="ambience.size"></output>
-        <input type="range" min="0" max="1" step="0.01" data-path="ambience.size" data-format="percent">
-      </label>
-      <label class="slider">Decay <output data-for="ambience.decay_s"></output>
-        <input type="range" min="0.3" max="5" step="0.1" data-path="ambience.decay_s" data-format="seconds">
-      </label>
-    </section>
-
-    <section class="card">
-      <div class="card-head">
-        <h2>Stereo width</h2>
-        <label class="switch"><input type="checkbox" data-path="width.enabled"><span></span></label>
-      </div>
-      <label class="slider">Width <output data-for="width.amount"></output>
-        <input type="range" min="0" max="2" step="0.05" data-path="width.amount" data-format="percent">
-      </label>
-    </section>
-
-    <section class="card">
-      <div class="card-head">
-        <h2>Volume boost</h2>
-        <label class="switch"><input type="checkbox" data-path="boost.enabled"><span></span></label>
-      </div>
-      <label class="slider">Boost <output data-for="boost.amount"></output>
-        <input type="range" min="0" max="12" step="0.5" data-path="boost.amount" data-format="db">
-      </label>
-    </section>
-
-    <section class="card">
-      <div class="card-head">
-        <h2>Night mode</h2>
-        <label class="switch"><input type="checkbox" data-path="night_mode"><span></span></label>
-      </div>
-      <p class="muted">Evens out loud and quiet passages for late listening.</p>
-    </section>
+    </div>
   </main>
 
-  <footer>
-    <label class="check"><input type="checkbox" id="autostart"> Launch at login</label>
-    <p class="muted">Toggle anywhere with <kbd id="shortcut"></kbd>. Closing this window keeps Aurion running in the menu bar.</p>
+  <footer class="statusbar">
+    <span id="status-dot" class="dot"></span>
+    <div class="status-text">
+      <strong id="status">Starting…</strong>
+      <span id="warning" class="warning" hidden></span>
+    </div>
+    <button id="restart" class="ghost" hidden>Try again</button>
+    <span class="grow"></span>
+    <div class="meters" aria-label="Signal levels">
+      <div class="meter"><span>IN</span><div class="bar"><i id="meter-in"></i></div></div>
+      <div class="meter"><span>OUT</span><div class="bar"><i id="meter-out"></i></div></div>
+    </div>
   </footer>
+
+  <!-- 3D Surround detail panel -->
+  <section id="surround-panel" class="surround-panel" hidden>
+    <div class="sp-head">
+      <span class="sp-icon"><svg><use href="#i-cube"/></svg></span>
+      <h2>3D Surround</h2>
+      <span class="grow"></span>
+      <label class="sp-intensity">INTENSITY
+        <input type="range" min="0" max="1" step="0.01" data-path="surround.intensity" data-format="percent">
+        <output data-for="surround.intensity"></output>
+      </label>
+    </div>
+    <div class="sp-stage">
+      <div class="rings"></div>
+      <!-- The virtualizer's speakers: ±30° front and ±110° surround (ITU-R BS.775). -->
+      <span class="spk" style="--a:-120deg"><i></i>LEFT FRONT</span>
+      <span class="spk" style="--a:-60deg"><i></i>RIGHT FRONT</span>
+      <span class="spk" style="--a:-90deg"><i></i>CENTER</span>
+      <span class="spk" style="--a:160deg"><i></i>LEFT SURROUND</span>
+      <span class="spk" style="--a:20deg"><i></i>RIGHT SURROUND</span>
+      <svg class="head"><use href="#i-head"/></svg>
+    </div>
+    <div class="sp-foot">
+      <div class="sp-hrir">
+        <span id="hrir-label"></span>
+        <button id="hrir-choose" class="ghost">Load SOFA head model…</button>
+        <button id="hrir-default" class="ghost">Use built-in</button>
+      </div>
+      <span class="grow"></span>
+      <button id="surround-done" class="done">Done</button>
+    </div>
+  </section>
+
+  <div id="output-pop" class="popover output-pop" hidden>
+    <h3>Output device</h3>
+    <ul class="device-list"><li id="device-name" class="on">—</li></ul>
+    <p class="muted small">Aurion plays through the system's default output. Change it in System Settings → Sound.</p>
+  </div>
+
+  <div id="apps-pop" class="popover apps-pop" hidden>
+    <h3>Apps Volume Controller</h3>
+    <div class="apps-on">
+      <svg class="apps-icon"><use href="#i-apps"/></svg>
+      <span id="apps-state">OFF</span>
+      <span class="grow"></span>
+      <button class="switch-btn" data-toggle="apps.enabled" title="Per-app volume on/off"></button>
+    </div>
+    <ul id="apps-list" class="apps-list"></ul>
+  </div>
+
+  <div id="menu-pop" class="popover menu-pop" hidden>
+    <label class="check"><input type="checkbox" id="autostart"> Launch at login</label>
+    <p class="muted small">Toggle anywhere with <kbd id="shortcut"></kbd>. Closing this window keeps Aurion running in the menu bar.</p>
+  </div>
+
+  <div id="save-pop" class="popover save-pop" hidden>
+    <h3>Save preset</h3>
+    <input id="preset-name" type="text" placeholder="Preset name" maxlength="60">
+    <div class="save-row"><button id="save-cancel" class="ghost">Cancel</button><button id="save-ok" class="primary">Save</button></div>
+  </div>
 
   <script src="app.js"></script>
 </body>

@@ -15,6 +15,16 @@ pub const GRAPHIC_10_FREQS: [f32; 10] = [
     31.25, 62.5, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0,
 ];
 
+/// Centre frequencies of the 31-band graphic equalizer (ISO 1/3-octave nominal).
+pub const GRAPHIC_31_FREQS: [f32; 31] = [
+    20.0, 25.0, 31.5, 40.0, 50.0, 63.0, 80.0, 100.0, 125.0, 160.0, 200.0, 250.0, 315.0, 400.0,
+    500.0, 630.0, 800.0, 1000.0, 1250.0, 1600.0, 2000.0, 2500.0, 3150.0, 4000.0, 5000.0, 6300.0,
+    8000.0, 10000.0, 12500.0, 16000.0, 20000.0,
+];
+
+/// Q giving a one-third-octave bandwidth.
+pub const THIRD_OCTAVE_Q: f32 = 4.318;
+
 /// Q giving a one-octave bandwidth.
 pub const OCTAVE_Q: f32 = std::f32::consts::SQRT_2;
 
@@ -162,6 +172,15 @@ impl ParametricEq {
     pub fn graphic_10(sample_rate: f32) -> Self {
         let mut eq = Self::new(sample_rate);
         let bands = GRAPHIC_10_FREQS.map(|f| Band::peaking(f, OCTAVE_Q, 0.0));
+        eq.set_bands(&bands);
+        eq
+    }
+
+    /// A 31-band third-octave graphic equalizer, all bands at 0 dB.
+    pub fn graphic_31(sample_rate: f32) -> Self {
+        let mut eq = Self::new(sample_rate);
+        let nyquist = sample_rate * 0.49;
+        let bands = GRAPHIC_31_FREQS.map(|f| Band::peaking(f.min(nyquist), THIRD_OCTAVE_Q, 0.0));
         eq.set_bands(&bands);
         eq
     }

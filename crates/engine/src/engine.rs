@@ -80,7 +80,7 @@ impl Default for EngineConfig {
 }
 
 enum Command {
-    Update(Settings),
+    Update(Box<Settings>),
     DeviceChanged,
     Restart,
     Levels(Sender<(f32, f32)>),
@@ -154,7 +154,9 @@ impl Engine {
     /// Replace the settings; applied live or by rebuilding the backend as needed.
     pub fn update(&mut self, settings: Settings) {
         self.settings = settings.sanitized();
-        let _ = self.tx.send(Command::Update(self.settings.clone()));
+        let _ = self
+            .tx
+            .send(Command::Update(Box::new(self.settings.clone())));
     }
 
     /// Rebuild the backend now (for example after the user fixed a permission).
@@ -228,7 +230,7 @@ impl Worker {
             match command {
                 Command::Update(next) => {
                     let restart = self.settings.needs_restart(&next);
-                    self.settings = next;
+                    self.settings = *next;
                     if restart {
                         self.rebuild();
                     } else if let Some(b) = &mut self.backend {
@@ -288,6 +290,15 @@ impl Worker {
         match result {
             Ok(backend) => {
                 let device = backend.describe();
+                if let Some(other) = conflicting_output(&device) {
+                    let note = format!(
+                        "the output is {other}'s virtual device, so the sound is processed twice; quit {other} or pick your real speakers as the output"
+                    );
+                    warning = Some(match warning {
+                        Some(w) => format!("{w}; {note}"),
+                        None => note,
+                    });
+                }
                 self.backend = Some(backend);
                 self.set_status(|s| {
                     s.state = RunState::Running;
@@ -307,6 +318,16 @@ impl Worker {
             }),
         }
     }
+}
+
+/// Name of another audio enhancer whose virtual device is the output in `device`
+/// (a backend description). Capturing it would process the sound twice.
+pub fn conflicting_output(device: &str) -> Option<&'static str> {
+    const KNOWN: [(&str, &str); 2] = [("BoomAudio", "Boom 3D"), ("GDAudioDevice", "Boom 3D")];
+    KNOWN
+        .iter()
+        .find(|(marker, _)| device.contains(marker))
+        .map(|&(_, name)| name)
 }
 
 #[cfg(test)]
@@ -462,6 +483,15 @@ mod tests {
         e.update(s.clone());
         eventually(|| starts(&log) == 2);
         assert_eq!(*log.last_hrir.lock().unwrap(), Some(s.surround.hrir));
+    }
+
+    #[test]
+    fn recognises_other_enhancers_output() {
+        assert_eq!(
+            conflicting_output(r#"output "BoomAudio" (GDAudioDevice_UID), 48000 Hz"#),
+            Some("Boom 3D")
+        );
+        assert_eq!(conflicting_output(r#"output "MacBook Pro Speakers""#), None);
     }
 
     #[test]

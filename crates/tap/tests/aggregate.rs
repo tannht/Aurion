@@ -54,7 +54,10 @@ fn dicts(
 
 #[test]
 fn tap_is_routed_into_the_real_output_device() {
-    let spec = AggregateSpec::new("BuiltInSpeakerDevice", "6F2C-TAP");
+    let spec = AggregateSpec::new(
+        "BuiltInSpeakerDevice",
+        &["6F2C-TAP".into(), "APP-TAP".into()],
+    );
     let d = spec.to_cf_dictionary();
 
     assert_eq!(string(&d, MAIN_SUB_DEVICE), "BuiltInSpeakerDevice");
@@ -63,8 +66,9 @@ fn tap_is_routed_into_the_real_output_device() {
     assert_eq!(string(&subs[0], UID), "BuiltInSpeakerDevice");
 
     let taps = dicts(&d, TAP_LIST);
-    assert_eq!(taps.len(), 1);
+    assert_eq!(taps.len(), 2, "system-wide tap, then one per app, in order");
     assert_eq!(string(&taps[0], UID), "6F2C-TAP");
+    assert_eq!(string(&taps[1], UID), "APP-TAP");
     assert_eq!(
         int(&taps[0], DRIFT),
         1,
@@ -78,8 +82,8 @@ fn tap_is_routed_into_the_real_output_device() {
 
 #[test]
 fn every_aggregate_gets_its_own_uid() {
-    let a = AggregateSpec::new("Out", "Tap").to_cf_dictionary();
-    let b = AggregateSpec::new("Out", "Tap").to_cf_dictionary();
+    let a = AggregateSpec::new("Out", &["Tap".into()]).to_cf_dictionary();
+    let b = AggregateSpec::new("Out", &["Tap".into()]).to_cf_dictionary();
     assert_ne!(string(&a, UID), string(&b, UID));
     assert!(!string(&a, UID).is_empty());
 }

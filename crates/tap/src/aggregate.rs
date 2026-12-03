@@ -25,12 +25,12 @@ pub struct AggregateSpec {
     pub uid: String,
     /// UID of the device that plays the processed audio and drives the clock.
     pub output_uid: String,
-    /// UID of the process tap feeding the input side.
-    pub tap_uid: String,
+    /// UIDs of the process taps feeding the input side, in input-channel order.
+    pub tap_uids: Vec<String>,
 }
 
 impl AggregateSpec {
-    pub fn new(output_uid: &str, tap_uid: &str) -> Self {
+    pub fn new(output_uid: &str, tap_uids: &[String]) -> Self {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -41,7 +41,7 @@ impl AggregateSpec {
             name: AGGREGATE_NAME.to_string(),
             uid: format!("{UID_PREFIX}{}.{nanos}.{n}", std::process::id()),
             output_uid: output_uid.to_string(),
-            tap_uid: tap_uid.to_string(),
+            tap_uids: tap_uids.to_vec(),
         }
     }
 
@@ -51,12 +51,19 @@ impl AggregateSpec {
             kAudioSubDeviceUIDKey,
             &*CFString::from_str(&self.output_uid),
         )]);
-        let tap = dict(&[
-            (kAudioSubTapUIDKey, &*CFString::from_str(&self.tap_uid)),
-            (kAudioSubTapDriftCompensationKey, &*CFNumber::new_i32(1)),
-        ]);
+        let taps: Vec<_> = self
+            .tap_uids
+            .iter()
+            .map(|uid| {
+                dict(&[
+                    (kAudioSubTapUIDKey, &*CFString::from_str(uid)),
+                    (kAudioSubTapDriftCompensationKey, &*CFNumber::new_i32(1)),
+                ])
+            })
+            .collect();
+        let tap_refs: Vec<&CFDictionary<CFString, CFType>> = taps.iter().map(|t| &**t).collect();
         let sub_devices = CFArray::from_objects(&[&*sub_device]);
-        let taps = CFArray::from_objects(&[&*tap]);
+        let taps = CFArray::from_objects(&tap_refs);
         dict(&[
             (
                 kAudioAggregateDeviceNameKey,

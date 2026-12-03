@@ -10,7 +10,11 @@ use crate::windows::SystemTap;
 
 /// Starts the platform `SystemTap` on the current output device.
 #[derive(Default)]
-pub struct TapFactory;
+pub struct TapFactory {
+    /// Per-app volumes shared with the UI (macOS).
+    #[cfg(target_os = "macos")]
+    pub apps: Option<crate::apps::AppVolumeControl>,
+}
 
 impl BackendFactory for TapFactory {
     fn start(
@@ -18,8 +22,11 @@ impl BackendFactory for TapFactory {
         chain: &ChainSettings,
         hrir: &HrirChoice,
     ) -> Result<Box<dyn Backend>, String> {
-        let tap =
-            SystemTap::start_with_hrirs(*chain, |sr| hrir.load(sr)).map_err(|e| e.to_string())?;
+        #[cfg(target_os = "macos")]
+        let tap = SystemTap::start_with_apps(*chain, |sr| hrir.load(sr), self.apps.as_ref());
+        #[cfg(target_os = "windows")]
+        let tap = SystemTap::start_with_hrirs(*chain, |sr| hrir.load(sr));
+        let tap = tap.map_err(|e| e.to_string())?;
         Ok(Box::new(TapBackend(tap)))
     }
 }
