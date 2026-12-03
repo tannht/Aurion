@@ -1,0 +1,17 @@
+[package]
+name = "aurion-autoeq"
+version = "0.1.0"
+description = "Headphone correction profiles from the AutoEq project (parsing, search, download cache)"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+default = ["fetch"]
+# Downloading the index and profiles over HTTPS.
+fetch = ["dep:ureq", "dep:dirs"]
+
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+ureq = { version = "3.5.2", optional = true }
+dirs = { version = "7.0.0", optional = true }

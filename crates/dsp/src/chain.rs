@@ -23,12 +23,19 @@ use crate::virtualizer::{HrirSet, Virtualizer, VirtualizerSettings};
 pub const BASS_SHELF_HZ: f32 = 90.0;
 /// FFT partition of the virtualizer (also its latency).
 pub const VIRTUALIZER_PARTITION: usize = 128;
+/// Most headphone-correction filters carried by [`ChainSettings`].
+pub const MAX_CORRECTION_BANDS: usize = 20;
 const LIMITER_LOOKAHEAD_MS: f32 = 1.5;
 const LIMITER_RELEASE_MS: f32 = 60.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ChainSettings {
     pub preamp_db: f32,
+    /// Headphone correction (for example an AutoEq profile); only the first
+    /// `correction_len` bands are used. Kept inline so settings stay `Copy` and
+    /// can travel to the audio thread without allocating.
+    pub correction: [Band; MAX_CORRECTION_BANDS],
+    pub correction_len: usize,
     pub eq_enabled: bool,
     pub eq_gains_db: [f32; 10],
     /// Low-shelf boost/cut at [`BASS_SHELF_HZ`].
@@ -51,6 +58,8 @@ impl Default for ChainSettings {
     fn default() -> Self {
         Self {
             preamp_db: 0.0,
+            correction: [Band::default(); MAX_CORRECTION_BANDS],
+            correction_len: 0,
             eq_enabled: false,
             eq_gains_db: [0.0; 10],
             bass_db: 0.0,
@@ -154,6 +163,8 @@ impl Chain {
     pub fn apply(&mut self, s: &ChainSettings) {
         self.settings = *s;
         self.preamp.set_db(s.preamp_db);
+        let n = s.correction_len.min(MAX_CORRECTION_BANDS);
+        self.correction.set_bands(&s.correction[..n]);
 
         let mut bands = [Band::default(); 10];
         for (i, band) in bands.iter_mut().enumerate() {
@@ -185,13 +196,6 @@ impl Chain {
         self.night.set_enabled(s.night_mode);
         self.boost.set_db(s.boost_db);
         self.limiter.set_ceiling_db(s.ceiling_db);
-    }
-
-    /// Install a headphone correction curve (e.g. an AutoEq parametric preset).
-    /// An empty slice removes it. Pair it with a negative pre-amp
-    /// (see [`crate::eq::peak_gain_db`]) to avoid clipping.
-    pub fn set_correction(&mut self, bands: &[Band]) {
-        self.correction.set_bands(bands);
     }
 
     /// Gain reduction of the night-mode compressor and the limiter, in dB.
@@ -264,8 +268,9 @@ mod tests {
             ..Default::default()
         };
         s.eq_gains_db = [6.0, 4.0, 2.0, 0.0, -2.0, 0.0, 2.0, 4.0, 6.0, 8.0];
+        s.correction[0] = Band::peaking(3000.0, 2.0, -4.0);
+        s.correction_len = 1;
         chain.apply(&s);
-        chain.set_correction(&[Band::peaking(3000.0, 2.0, -4.0)]);
 
         let ceiling = db_to_gain(s.ceiling_db);
         let mut l = noise(96_000, 1, 0.9);

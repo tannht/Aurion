@@ -19,7 +19,8 @@ fn main() -> anyhow::Result<()> {
     use anyhow::Context;
     use aurion_engine::{Engine, RunState, Settings, Store};
     use aurion_play::{
-        KEYS_HELP, SETTINGS_OPTIONS_HELP, SettingsArgs, control_loop, print_presets, unexpected,
+        KEYS_HELP, SETTINGS_OPTIONS_HELP, SettingsArgs, control_loop, print_headphone_search,
+        print_presets, unexpected,
     };
     use aurion_tap::backend::TapFactory;
     use aurion_tap::macos::DefaultOutputWatcher;
@@ -58,6 +59,9 @@ fn main() -> anyhow::Result<()> {
     if options.list_presets {
         print_presets(store.as_ref());
         return Ok(());
+    }
+    if let Some(query) = &options.search_headphones {
+        return print_headphone_search(query);
     }
     let remembered = match (&store, fresh) {
         (Some(store), false) => store.load_state().unwrap_or_else(|e| {
@@ -161,13 +165,11 @@ fn main() -> anyhow::Result<()> {
             let i = preset_index.map_or(0, |i| (i + 1) % presets.len());
             preset_index = Some(i);
             *preset_name.borrow_mut() = presets[i].name.clone();
-            let hrir = s.surround.hrir.clone();
+            // Presets do not carry personal gear (headphone correction, HRIR file).
             *s = Settings {
                 enabled: true,
-                ..presets[i].settings.clone()
+                ..s.with_preset(&presets[i].settings)
             };
-            // Presets do not carry a personal HRIR file; keep the one in use.
-            s.surround.hrir = hrir;
             true
         },
     );

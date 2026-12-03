@@ -6,6 +6,8 @@ use std::io::{Write, stdout};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
+use aurion_autoeq::fetch::{AutoEq, Freshness};
+use aurion_engine::settings::{CorrectionSettings, HeadphoneProfile};
 use aurion_engine::{HrirChoice, Settings, Store};
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use crossterm::{cursor, execute, terminal};
@@ -15,6 +17,9 @@ pub const SETTINGS_OPTIONS_HELP: &str = "\
   --preset NAME       start from a preset (see --list-presets)
   --fx LIST           turn on effects: eq,bass,3d,wide,ambience,night,boost
   --hrir FILE.sofa    measured HRIRs for the 3D effect
+  --headphones NAME   headphone correction from AutoEq (best match for NAME)
+  --search-headphones NAME
+                      list AutoEq headphone profiles matching NAME and exit
   --list-presets      print the available presets and exit";
 
 /// Settings-related command-line options shared by the tools.
@@ -23,6 +28,8 @@ pub struct SettingsArgs {
     pub preset: Option<String>,
     pub fx: Option<String>,
     pub hrir: Option<std::path::PathBuf>,
+    pub headphones: Option<String>,
+    pub search_headphones: Option<String>,
     pub list_presets: bool,
 }
 
@@ -34,6 +41,8 @@ impl SettingsArgs {
             "--preset" => self.preset = Some(value("a preset name")?),
             "--fx" => self.fx = Some(value("a list of effects")?),
             "--hrir" => self.hrir = Some(value("a .sofa file")?.into()),
+            "--headphones" => self.headphones = Some(value("a headphone name")?),
+            "--search-headphones" => self.search_headphones = Some(value("a headphone name")?),
             "--list-presets" => self.list_presets = true,
             _ => return Ok(false),
         }
@@ -51,9 +60,9 @@ impl SettingsArgs {
                     .into_iter()
                     .find(|p| p.name.eq_ignore_ascii_case(name)),
             };
-            settings = preset
-                .with_context(|| format!("no preset named '{name}' (see --list-presets)"))?
-                .settings;
+            let preset =
+                preset.with_context(|| format!("no preset named '{name}' (see --list-presets)"))?;
+            settings = settings.with_preset(&preset.settings);
         }
         if let Some(list) = &self.fx {
             settings.enable_effects(list).map_err(|e| anyhow!(e))?;
@@ -65,8 +74,72 @@ impl SettingsArgs {
             let path = path.canonicalize().unwrap_or_else(|_| path.clone());
             settings.surround.hrir = HrirChoice::Sofa { path };
         }
+        if let Some(query) = &self.headphones {
+            settings.correction = CorrectionSettings {
+                enabled: true,
+                profile: Some(fetch_headphone_profile(query)?),
+            };
+        }
         Ok(settings)
     }
+}
+
+/// The AutoEq index, warning on stderr when it could only come from an old cache.
+fn autoeq_index() -> Result<(AutoEq, Vec<aurion_autoeq::Entry>)> {
+    let client = AutoEq::new()?;
+    let (entries, freshness) = client
+        .index()
+        .context("cannot get the AutoEq headphone list")?;
+    if freshness == Freshness::Stale {
+        eprintln!("note: offline, using a cached AutoEq headphone list that may be out of date");
+    }
+    Ok((client, entries))
+}
+
+/// Download (or read from cache) the best AutoEq match for `query`.
+pub fn fetch_headphone_profile(query: &str) -> Result<HeadphoneProfile> {
+    let (client, entries) = autoeq_index()?;
+    let hits = aurion_autoeq::search(&entries, query);
+    let best = hits.first().with_context(|| {
+        format!("no AutoEq profile matches '{query}' (try --search-headphones)")
+    })?;
+    let eq = client
+        .profile(best)
+        .with_context(|| format!("cannot get the profile for {}", best.label()))?;
+    println!(
+        "Headphone correction: {} — {} filters{}",
+        best.label(),
+        eq.filters.len(),
+        if hits.len() > 1 {
+            format!(
+                " ({} other matches, see --search-headphones)",
+                hits.len() - 1
+            )
+        } else {
+            String::new()
+        }
+    );
+    Ok(HeadphoneProfile {
+        name: best.name.clone(),
+        source: best.source.clone(),
+        filters: eq.filters,
+    })
+}
+
+/// Print the AutoEq profiles matching `query`, best first.
+pub fn print_headphone_search(query: &str) -> Result<()> {
+    let (_, entries) = autoeq_index()?;
+    let hits = aurion_autoeq::search(&entries, query);
+    if hits.is_empty() {
+        println!("no AutoEq profile matches '{query}'");
+    }
+    for (i, e) in hits.iter().take(20).enumerate() {
+        println!("{:2}. {}", i + 1, e.label());
+    }
+    if hits.len() > 20 {
+        println!("... and {} more; refine the name", hits.len() - 20);
+    }
+    Ok(())
 }
 
 /// Print built-in and user presets.
@@ -107,7 +180,7 @@ impl Drop for RawMode {
 }
 
 /// Help line for the keys handled by [`control_loop`].
-pub const KEYS_HELP: &str = "Keys: 1 EQ · 2 Bass · 3 3D · 4 Wide · 5 Ambience · 6 Night · 7 Boost · \
+pub const KEYS_HELP: &str = "Keys: 8 HP correction · 1 EQ · 2 Bass · 3 3D · 4 Wide · 5 Ambience · 6 Night · 7 Boost · \
 b on/off (A/B) · +/- 3D intensity · [/] ambience · q quit";
 
 /// Apply one effect key to `settings`. Returns `false` for keys it does not handle.
@@ -120,6 +193,7 @@ pub fn apply_key(settings: &mut Settings, key: char) -> bool {
         '5' => settings.ambience.enabled ^= true,
         '6' => settings.night_mode ^= true,
         '7' => settings.boost.enabled ^= true,
+        '8' => settings.correction.enabled ^= true,
         'b' | ' ' => settings.enabled ^= true,
         '+' | '=' => settings.surround.intensity = (settings.surround.intensity + 0.1).min(1.0),
         '-' => settings.surround.intensity = (settings.surround.intensity - 0.1).max(0.0),

@@ -7,9 +7,10 @@
 
 use std::path::PathBuf;
 
+use aurion_autoeq::{Filter, FilterType};
 use aurion_dsp::ChainSettings;
 use aurion_dsp::biquad::FilterKind;
-use aurion_dsp::chain::BASS_SHELF_HZ;
+use aurion_dsp::chain::{BASS_SHELF_HZ, MAX_CORRECTION_BANDS};
 use aurion_dsp::eq::{Band, GRAPHIC_10_FREQS, OCTAVE_Q, peak_gain_db};
 use aurion_dsp::virtualizer::HrirSet;
 use serde::{Deserialize, Serialize};
@@ -116,6 +117,54 @@ impl Default for SurroundSettings {
     }
 }
 
+/// A headphone correction curve, kept in the settings so it works offline.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HeadphoneProfile {
+    /// Headphone model, e.g. "Sennheiser HD 600".
+    pub name: String,
+    /// Who measured it (for AutoEq profiles: oratory1990, crinacle, ...).
+    pub source: String,
+    pub filters: Vec<Filter>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CorrectionSettings {
+    pub enabled: bool,
+    pub profile: Option<HeadphoneProfile>,
+}
+
+impl CorrectionSettings {
+    /// The active filters as DSP bands (empty when off or no profile).
+    pub fn bands(&self) -> Vec<Band> {
+        let Some(profile) = self.profile.as_ref().filter(|_| self.enabled) else {
+            return Vec::new();
+        };
+        profile
+            .filters
+            .iter()
+            .filter(|f| f.freq_hz.is_finite() && f.gain_db.is_finite() && f.q.is_finite())
+            .take(MAX_CORRECTION_BANDS)
+            .map(|f| {
+                let kind = match f.kind {
+                    FilterType::Peaking => FilterKind::Peaking,
+                    FilterType::LowShelf => FilterKind::LowShelf,
+                    FilterType::HighShelf => FilterKind::HighShelf,
+                    FilterType::LowPass => FilterKind::LowPass,
+                    FilterType::HighPass => FilterKind::HighPass,
+                    FilterType::Notch => FilterKind::Notch,
+                };
+                Band::new(
+                    kind,
+                    f.freq_hz.clamp(10.0, 24_000.0),
+                    f.q.clamp(0.05, 20.0),
+                    f.gain_db.clamp(-24.0, 24.0),
+                )
+            })
+            .collect()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AmbienceSettings {
@@ -143,6 +192,8 @@ impl Default for AmbienceSettings {
 pub struct Settings {
     /// Master switch. When off the engine releases the system audio entirely.
     pub enabled: bool,
+    /// Headphone correction (AutoEq), applied before the user's EQ.
+    pub correction: CorrectionSettings,
     pub eq: EqSettings,
     /// Low-shelf gain in dB.
     pub bass: Level,
@@ -161,6 +212,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             enabled: true,
+            correction: CorrectionSettings::default(),
             eq: EqSettings::default(),
             bass: Level::new(6.0),
             surround: SurroundSettings::default(),
@@ -197,6 +249,12 @@ impl Settings {
         s.ambience.size = clamp(s.ambience.size, 0.0, 1.0, d.ambience.size);
         s.boost.amount = clamp(s.boost.amount, 0.0, MAX_BOOST_DB, d.boost.amount);
         s.ceiling_db = clamp(s.ceiling_db, -12.0, 0.0, d.ceiling_db);
+        if let Some(profile) = &mut s.correction.profile {
+            profile
+                .filters
+                .retain(|f| f.freq_hz.is_finite() && f.gain_db.is_finite() && f.q.is_finite());
+            profile.filters.truncate(MAX_CORRECTION_BANDS);
+        }
         s
     }
 
@@ -227,7 +285,14 @@ impl Settings {
         c.ambience.decay_s = s.ambience.decay_s;
         c.ambience.size = s.ambience.size;
 
-        let mut bands = Vec::with_capacity(11);
+        let correction = s.correction.bands();
+        for (slot, band) in c.correction.iter_mut().zip(&correction) {
+            *slot = *band;
+        }
+        c.correction_len = correction.len();
+
+        // The pre-amp covers the combined boost of correction, EQ and bass.
+        let mut bands = correction;
         if s.eq.enabled {
             bands.extend(
                 GRAPHIC_10_FREQS
@@ -248,14 +313,31 @@ impl Settings {
         c
     }
 
+    /// Settings from `preset`, keeping what belongs to the listener's own gear
+    /// (headphone correction and HRIR file) from `self`.
+    pub fn with_preset(&self, preset: &Settings) -> Settings {
+        Settings {
+            correction: self.correction.clone(),
+            surround: SurroundSettings {
+                hrir: self.surround.hrir.clone(),
+                ..preset.surround.clone()
+            },
+            ..preset.clone()
+        }
+    }
+
     /// One-line summary of the effects (for terminal tools).
     pub fn summary(&self) -> String {
         if !self.enabled {
             return "OFF".into();
         }
         let on = |b: bool| if b { "ON " } else { "off" };
+        let correction = match &self.correction.profile {
+            Some(p) => format!("HP {} ({})  ", on(self.correction.enabled), p.name),
+            None => String::new(),
+        };
         format!(
-            "EQ {}  Bass {} ({:+.0} dB)  3D {} ({:.0}%)  Wide {}  Ambience {} ({:.0}%)  Night {}  Boost {} ({:+.0} dB)",
+            "{correction}EQ {}  Bass {} ({:+.0} dB)  3D {} ({:.0}%)  Wide {}  Ambience {} ({:.0}%)  Night {}  Boost {} ({:+.0} dB)",
             on(self.eq.enabled),
             on(self.bass.enabled),
             self.bass.amount,
@@ -371,6 +453,62 @@ mod tests {
             ..a.clone()
         };
         assert!(a.needs_restart(&off));
+    }
+
+    fn profile() -> HeadphoneProfile {
+        HeadphoneProfile {
+            name: "Test Phone".into(),
+            source: "src".into(),
+            filters: vec![
+                Filter {
+                    kind: FilterType::LowShelf,
+                    freq_hz: 105.0,
+                    gain_db: 6.0,
+                    q: 0.7,
+                },
+                Filter {
+                    kind: FilterType::Peaking,
+                    freq_hz: 3000.0,
+                    gain_db: f32::NAN,
+                    q: 1.0,
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn correction_reaches_the_chain_with_preamp() {
+        let mut s = Settings::default();
+        s.correction.profile = Some(profile());
+        assert_eq!(s.chain_settings().correction_len, 0, "off by default");
+        s.correction.enabled = true;
+        let c = s.chain_settings();
+        assert_eq!(c.correction_len, 1, "invalid filters are dropped");
+        assert_eq!(c.correction[0].kind, FilterKind::LowShelf);
+        assert!(c.preamp_db < -5.0, "{}", c.preamp_db);
+    }
+
+    #[test]
+    fn presets_keep_personal_gear() {
+        let mut mine = Settings {
+            correction: CorrectionSettings {
+                enabled: true,
+                profile: Some(profile()),
+            },
+            ..Default::default()
+        };
+        mine.surround.hrir = HrirChoice::Sofa {
+            path: "me.sofa".into(),
+        };
+        let mine = mine.sanitized();
+        assert_eq!(mine.correction.profile.as_ref().unwrap().filters.len(), 1);
+        let mut preset = Settings::default();
+        preset.surround.enabled = true;
+        preset.night_mode = true;
+        let applied = mine.with_preset(&preset);
+        assert!(applied.night_mode && applied.surround.enabled);
+        assert_eq!(applied.correction, mine.correction);
+        assert_eq!(applied.surround.hrir, mine.surround.hrir);
     }
 
     #[test]

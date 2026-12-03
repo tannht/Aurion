@@ -14,7 +14,8 @@ use anyhow::{Context, Result, anyhow, bail};
 use aurion_dsp::{Chain, ChainSettings, StereoProcessor};
 use aurion_engine::{Settings, Store};
 use aurion_play::{
-    KEYS_HELP, SETTINGS_OPTIONS_HELP, SettingsArgs, control_loop, print_presets, unexpected,
+    KEYS_HELP, SETTINGS_OPTIONS_HELP, SettingsArgs, control_loop, print_headphone_search,
+    print_presets, unexpected,
 };
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
@@ -308,6 +309,9 @@ fn main() -> Result<()> {
     if options.list_presets {
         print_presets(store.as_ref());
         return Ok(());
+    }
+    if let Some(query) = &options.search_headphones {
+        return print_headphone_search(query);
     }
     let settings = options.resolve(store.as_ref(), Settings::default())?;
     let input = input.context("missing input WAV (see --help)")?;
