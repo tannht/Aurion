@@ -42,7 +42,7 @@ use objc2_core_foundation::{CFRetained, CFString};
 use objc2_foundation::{NSArray, NSNumber, NSString};
 
 use crate::aggregate::{AggregateSpec, UID_PREFIX};
-use crate::render::{InputBuffer, OutputBuffer, Renderer};
+use crate::render::{InputBuffer, Meters, OutputBuffer, Renderer};
 
 /// Upper bound on the streams of one aggregate device handled by the IO callback.
 const MAX_BUFFERS: usize = 64;
@@ -402,6 +402,7 @@ pub struct SystemTap {
     running: bool,
     state: *mut CallbackState,
     cycles: Arc<AtomicU64>,
+    meters: Arc<Meters>,
     settings: Option<rtrb::Producer<ChainSettings>>,
     info: String,
 }
@@ -420,6 +421,7 @@ impl SystemTap {
             running: false,
             state: ptr::null_mut(),
             cycles: Arc::new(AtomicU64::new(0)),
+            meters: Arc::new(Meters::default()),
             settings: None,
             info: String::new(),
         };
@@ -490,6 +492,7 @@ impl SystemTap {
         let (mut renderer, mut tx) =
             Renderer::new(Chain::new(sr, &HrirSet::spherical_head(sr)), MAX_FRAMES);
         renderer.set_input_offset(input_offset);
+        self.meters = renderer.meters();
         let _ = tx.push(settings);
         self.settings = Some(tx);
         self.state = Box::into_raw(Box::new(CallbackState {
@@ -519,7 +522,7 @@ impl SystemTap {
         )
         .unwrap_or_else(|_| output_uid.clone());
         self.info = format!(
-            "output \"{output_name}\" ({output_uid}), {sample_rate} Hz, input offset {input_offset}, tap {tap_uid}, aggregate {}",
+            "output \"{output_name}\" ({output_uid}), {sample_rate} Hz, {aggregate_inputs} input ch (tap at {input_offset}), tap {tap_uid}, aggregate {}",
             spec.uid
         );
         Ok(())
@@ -535,6 +538,13 @@ impl SystemTap {
     /// Number of IO cycles processed so far.
     pub fn cycles(&self) -> u64 {
         self.cycles.load(Ordering::Relaxed)
+    }
+
+    /// Peak `(input, output)` levels since the previous call (linear, 0..1+).
+    /// An input that stays at 0 while something plays means the tap delivers
+    /// silence, usually because System Audio Recording permission was not granted.
+    pub fn levels(&self) -> (f32, f32) {
+        self.meters.take()
     }
 
     /// Human-readable summary of the devices involved.

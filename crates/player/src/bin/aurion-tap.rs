@@ -20,11 +20,23 @@ fn main() -> anyhow::Result<()> {
 
     let mut args = std::env::args().skip(1);
     let mut fx = Fx::default();
+    let mut probe_seconds: Option<u64> = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--fx" => fx = Fx::parse_list(&args.next().context("--fx needs a list")?)?,
+            "--probe" => {
+                probe_seconds = Some(
+                    args.next()
+                        .context("--probe needs a number of seconds")?
+                        .parse()
+                        .context("--probe needs a number of seconds")?,
+                )
+            }
             "-h" | "--help" => {
-                println!("usage: aurion-tap [--fx eq,bass,3d,wide,ambience,night,boost]");
+                println!(
+                    "usage: aurion-tap [--fx eq,bass,3d,wide,ambience,night,boost] [--probe SECONDS]\n\
+                     --probe  run without keyboard controls and print levels once per second"
+                );
                 return Ok(());
             }
             other => bail!("unexpected argument '{other}'"),
@@ -37,6 +49,29 @@ fn main() -> anyhow::Result<()> {
     let tap = SystemTap::start(fx.settings(preamp_rate))
         .context("could not start the system audio tap")?;
     println!("Aurion is processing all system audio: {}", tap.describe());
+
+    if let Some(seconds) = probe_seconds {
+        let mut silent_input = true;
+        let mut last_cycles = tap.cycles();
+        for _ in 0..seconds {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            let (input, output) = tap.levels();
+            let cycles = tap.cycles();
+            println!(
+                "{} cycles/s  in {}  out {}",
+                cycles - last_cycles,
+                level(input),
+                level(output)
+            );
+            last_cycles = cycles;
+            silent_input &= input == 0.0;
+        }
+        drop(tap);
+        if silent_input {
+            println!("{SILENT_INPUT_HINT}");
+        }
+        return Ok(());
+    }
     println!("{KEYS_HELP}");
 
     // Both the status line and the key handler need the tap.
@@ -50,7 +85,13 @@ fn main() -> anyhow::Result<()> {
             let per_second = (cycles - last_cycles) as f64
                 / now.duration_since(last_time).as_secs_f64().max(1e-3);
             (last_time, last_cycles) = (now, cycles);
-            format!("{}  | {per_second:.0} cycles/s", fx.status())
+            let (input, output) = tap.borrow().levels();
+            format!(
+                "{}  | {per_second:.0} cycles/s  in {}  out {}",
+                fx.status(),
+                level(input),
+                level(output)
+            )
         },
         |fx| tap.borrow_mut().set_settings(fx.settings(preamp_rate)),
         |_| {},
@@ -59,6 +100,23 @@ fn main() -> anyhow::Result<()> {
     println!("Tap stopped; normal audio restored.");
     result
 }
+
+/// Peak level as dBFS text.
+#[cfg(target_os = "macos")]
+fn level(peak: f32) -> String {
+    if peak <= 0.0 {
+        "  silent".into()
+    } else {
+        format!("{:5.1} dB", 20.0 * peak.log10())
+    }
+}
+
+#[cfg(target_os = "macos")]
+const SILENT_INPUT_HINT: &str = "\
+The tap delivered only silence. If audio was playing, macOS most likely did not grant
+\"System Audio Recording\" to the app that launched aurion-tap. Open System Settings →
+Privacy & Security → Screen & System Audio Recording, enable your terminal app under
+\"System Audio Recording Only\", then quit and reopen that terminal.";
 
 #[cfg(not(target_os = "macos"))]
 fn main() {

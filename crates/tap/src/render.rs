@@ -2,7 +2,37 @@
 //! captured audio out of the input buffers, runs it through the DSP chain and
 //! writes it to the output device's buffers. Never allocates after construction.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+
 use aurion_dsp::{Chain, ChainSettings, StereoProcessor};
+
+/// Peak levels seen by the audio thread since the last read, for diagnostics.
+///
+/// Stored as `f32` bits: for non-negative floats the bit patterns order like the
+/// values, so `fetch_max` on the integers keeps the larger peak without locks.
+#[derive(Default)]
+pub struct Meters {
+    input_peak: AtomicU32,
+    output_peak: AtomicU32,
+}
+
+impl Meters {
+    fn record(&self, input: f32, output: f32) {
+        self.input_peak
+            .fetch_max(input.to_bits(), Ordering::Relaxed);
+        self.output_peak
+            .fetch_max(output.to_bits(), Ordering::Relaxed);
+    }
+
+    /// Return `(input_peak, output_peak)` since the previous call and reset them.
+    pub fn take(&self) -> (f32, f32) {
+        (
+            f32::from_bits(self.input_peak.swap(0, Ordering::Relaxed)),
+            f32::from_bits(self.output_peak.swap(0, Ordering::Relaxed)),
+        )
+    }
+}
 
 /// One Core Audio `AudioBuffer` of input: `channels` interleaved `f32` channels.
 pub struct InputBuffer<'a> {
@@ -22,6 +52,7 @@ pub struct Renderer {
     left: Vec<f32>,
     right: Vec<f32>,
     input_offset: usize,
+    meters: Arc<Meters>,
 }
 
 impl Renderer {
@@ -35,6 +66,7 @@ impl Renderer {
             left: vec![0.0; max_frames],
             right: vec![0.0; max_frames],
             input_offset: 0,
+            meters: Arc::new(Meters::default()),
         };
         (renderer, tx)
     }
@@ -43,6 +75,11 @@ impl Renderer {
     /// output device's own microphone inside an aggregate device).
     pub fn set_input_offset(&mut self, channels: usize) {
         self.input_offset = channels;
+    }
+
+    /// Shared handle to the level meters.
+    pub fn meters(&self) -> Arc<Meters> {
+        Arc::clone(&self.meters)
     }
 
     pub fn render(&mut self, input: &[InputBuffer], output: &mut [OutputBuffer]) {
@@ -61,6 +98,7 @@ impl Renderer {
         }
 
         let chunk = self.left.len();
+        let (mut in_peak, mut out_peak) = (0.0f32, 0.0f32);
         let mut start = 0;
         while start < frames {
             let n = chunk.min(frames - start);
@@ -68,11 +106,13 @@ impl Renderer {
                 let f = start + i;
                 self.left[i] = read(input, in_left, f);
                 self.right[i] = read(input, in_right, f);
+                in_peak = in_peak.max(self.left[i].abs()).max(self.right[i].abs());
             }
             self.chain
                 .process(&mut self.left[..n], &mut self.right[..n]);
             for i in 0..n {
                 let f = start + i;
+                out_peak = out_peak.max(self.left[i].abs()).max(self.right[i].abs());
                 if out_right.is_some() {
                     write(output, out_left, f, self.left[i]);
                     write(output, out_right, f, self.right[i]);
@@ -83,6 +123,7 @@ impl Renderer {
             }
             start += n;
         }
+        self.meters.record(in_peak, out_peak);
     }
 }
 
