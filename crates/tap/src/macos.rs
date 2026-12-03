@@ -24,15 +24,16 @@ use objc2_core_audio::{
     AudioDeviceCreateIOProcID, AudioDeviceDestroyIOProcID, AudioDeviceIOProcID, AudioDeviceStart,
     AudioDeviceStop, AudioHardwareCreateAggregateDevice, AudioHardwareCreateProcessTap,
     AudioHardwareDestroyAggregateDevice, AudioHardwareDestroyProcessTap,
-    AudioObjectGetPropertyData, AudioObjectGetPropertyDataSize, AudioObjectID,
-    AudioObjectPropertyAddress, AudioObjectPropertyScope, AudioObjectPropertySelector,
-    CATapDescription, CATapMuteBehavior, kAudioDevicePropertyDeviceUID,
-    kAudioDevicePropertyNominalSampleRate, kAudioDevicePropertyStreamConfiguration,
-    kAudioDevicePropertyStreams, kAudioHardwarePropertyDefaultOutputDevice,
-    kAudioHardwarePropertyDevices, kAudioHardwarePropertyTapList,
-    kAudioHardwarePropertyTranslatePIDToProcessObject, kAudioObjectPropertyElementMain,
-    kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeInput,
-    kAudioObjectPropertyScopeOutput, kAudioObjectSystemObject, kAudioStreamPropertyVirtualFormat,
+    AudioObjectAddPropertyListener, AudioObjectGetPropertyData, AudioObjectGetPropertyDataSize,
+    AudioObjectID, AudioObjectPropertyAddress, AudioObjectPropertyScope,
+    AudioObjectPropertySelector, AudioObjectRemovePropertyListener, CATapDescription,
+    CATapMuteBehavior, kAudioDevicePropertyDeviceUID, kAudioDevicePropertyNominalSampleRate,
+    kAudioDevicePropertyStreamConfiguration, kAudioDevicePropertyStreams,
+    kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDevices,
+    kAudioHardwarePropertyTapList, kAudioHardwarePropertyTranslatePIDToProcessObject,
+    kAudioObjectPropertyElementMain, kAudioObjectPropertyScopeGlobal,
+    kAudioObjectPropertyScopeInput, kAudioObjectPropertyScopeOutput, kAudioObjectSystemObject,
+    kAudioStreamPropertyVirtualFormat,
 };
 use objc2_core_audio_types::{
     AudioBuffer, AudioBufferList, AudioStreamBasicDescription, AudioTimeStamp,
@@ -589,6 +590,80 @@ impl Drop for SystemTap {
             if !self.state.is_null() {
                 drop(Box::from_raw(self.state));
             }
+        }
+    }
+}
+
+/// Callback type stored behind the listener's client-data pointer.
+type DeviceCallback = Box<dyn Fn() + Send + Sync>;
+
+unsafe extern "C-unwind" fn default_output_listener(
+    _object: AudioObjectID,
+    _count: u32,
+    _addresses: NonNull<AudioObjectPropertyAddress>,
+    client: *mut c_void,
+) -> i32 {
+    // SAFETY: `client` is the boxed callback owned by a live `DefaultOutputWatcher`;
+    // it is unregistered before being freed.
+    let callback = unsafe { &*(client as *const DeviceCallback) };
+    // Never unwind into Core Audio.
+    let _ = catch_unwind(AssertUnwindSafe(callback));
+    0
+}
+
+/// Calls a function whenever the system's default output device changes
+/// (headphones plugged in or out, Bluetooth device connected, user choice).
+/// The callback runs on a Core Audio thread and should only post a message.
+pub struct DefaultOutputWatcher {
+    callback: *mut DeviceCallback,
+}
+
+// SAFETY: the pointer is only shared with Core Audio and freed in Drop after the
+// listener is removed; the callback itself is Send + Sync.
+unsafe impl Send for DefaultOutputWatcher {}
+
+impl DefaultOutputWatcher {
+    pub fn new(callback: impl Fn() + Send + Sync + 'static) -> Result<Self> {
+        let boxed: DeviceCallback = Box::new(callback);
+        let callback = Box::into_raw(Box::new(boxed));
+        let addr = address(
+            kAudioHardwarePropertyDefaultOutputDevice,
+            kAudioObjectPropertyScopeGlobal,
+        );
+        // SAFETY: the callback pointer stays valid until Drop removes the listener.
+        let status = unsafe {
+            AudioObjectAddPropertyListener(
+                kAudioObjectSystemObject as AudioObjectID,
+                NonNull::from(&addr),
+                Some(default_output_listener),
+                callback.cast(),
+            )
+        };
+        if let Err(e) = check("AudioObjectAddPropertyListener", status) {
+            // SAFETY: registration failed, so Core Audio holds no reference.
+            drop(unsafe { Box::from_raw(callback) });
+            return Err(e);
+        }
+        Ok(Self { callback })
+    }
+}
+
+impl Drop for DefaultOutputWatcher {
+    fn drop(&mut self) {
+        let addr = address(
+            kAudioHardwarePropertyDefaultOutputDevice,
+            kAudioObjectPropertyScopeGlobal,
+        );
+        // SAFETY: same object/address/function/client as registered. Core Audio waits
+        // for in-flight listener calls before removal returns.
+        unsafe {
+            AudioObjectRemovePropertyListener(
+                kAudioObjectSystemObject as AudioObjectID,
+                NonNull::from(&addr),
+                Some(default_output_listener),
+                self.callback.cast(),
+            );
+            drop(Box::from_raw(self.callback));
         }
     }
 }

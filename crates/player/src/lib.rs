@@ -1,151 +1,89 @@
-//! Shared pieces of the Aurion listening tools (`aurion-play`, `aurion-tap`):
-//! effect toggles and the interactive terminal controls.
+//! Shared pieces of the Aurion terminal tools (`aurion-play`, `aurion-tap`):
+//! command-line settings options and the interactive key controls, both working on
+//! [`aurion_engine::Settings`].
 
 use std::io::{Write, stdout};
-use std::path::Path;
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
-use aurion_dsp::ChainSettings;
-use aurion_dsp::eq::{Band, GRAPHIC_10_FREQS, OCTAVE_Q, peak_gain_db};
-use aurion_dsp::virtualizer::HrirSet;
+use anyhow::{Context, Result, anyhow, bail};
+use aurion_engine::{HrirChoice, Settings, Store};
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use crossterm::{cursor, execute, terminal};
 
-/// HRIRs for the 3D virtualizer at `sample_rate`: measured ones from a SOFA file
-/// when `sofa` is given, otherwise the built-in spherical-head model.
-pub fn load_hrirs(sofa: Option<&Path>, sample_rate: f32) -> Result<HrirSet> {
-    match sofa {
-        Some(path) => aurion_sofa::load_speaker_set(path, sample_rate)
-            .with_context(|| format!("cannot load HRIRs from {}", path.display())),
-        None => Ok(HrirSet::spherical_head(sample_rate)),
-    }
+/// Help text for the options handled by [`SettingsArgs`].
+pub const SETTINGS_OPTIONS_HELP: &str = "\
+  --preset NAME       start from a preset (see --list-presets)
+  --fx LIST           turn on effects: eq,bass,3d,wide,ambience,night,boost
+  --hrir FILE.sofa    measured HRIRs for the 3D effect
+  --list-presets      print the available presets and exit";
+
+/// Settings-related command-line options shared by the tools.
+#[derive(Default)]
+pub struct SettingsArgs {
+    pub preset: Option<String>,
+    pub fx: Option<String>,
+    pub hrir: Option<std::path::PathBuf>,
+    pub list_presets: bool,
 }
 
-/// Short description of the HRIR source for status output.
-pub fn hrir_label(sofa: Option<&Path>) -> String {
-    match sofa {
-        Some(path) => format!(
-            "HRIR {}",
-            path.file_name()
-                .map(|n| n.to_string_lossy())
-                .unwrap_or_default()
-        ),
-        None => "HRIR spherical-head model".into(),
-    }
-}
-
-/// Demo "smile" curve for the graphic EQ toggle.
-pub const EQ_DEMO_DB: [f32; 10] = [4.0, 3.0, 1.0, 0.0, -1.0, -1.0, 0.0, 2.0, 3.0, 4.0];
-
-#[derive(Clone, Copy, Debug)]
-pub struct Fx {
-    pub bypass: bool,
-    pub eq: bool,
-    pub bass: bool,
-    pub virtualizer: bool,
-    pub intensity: f32,
-    pub wide: bool,
-    pub ambience: bool,
-    pub ambience_mix: f32,
-    pub night: bool,
-    pub boost: bool,
-}
-
-impl Default for Fx {
-    fn default() -> Self {
-        Self {
-            bypass: false,
-            eq: false,
-            bass: false,
-            virtualizer: false,
-            intensity: 1.0,
-            wide: false,
-            ambience: false,
-            ambience_mix: 0.18,
-            night: false,
-            boost: false,
+impl SettingsArgs {
+    /// Consume `arg` (and its value from `rest`) if it is one of ours.
+    pub fn take(&mut self, arg: &str, rest: &mut impl Iterator<Item = String>) -> Result<bool> {
+        let mut value = |what: &str| rest.next().ok_or_else(|| anyhow!("{arg} needs {what}"));
+        match arg {
+            "--preset" => self.preset = Some(value("a preset name")?),
+            "--fx" => self.fx = Some(value("a list of effects")?),
+            "--hrir" => self.hrir = Some(value("a .sofa file")?.into()),
+            "--list-presets" => self.list_presets = true,
+            _ => return Ok(false),
         }
+        Ok(true)
+    }
+
+    /// Build the starting settings: `base` (for example the remembered state),
+    /// replaced by `--preset`, then `--fx` and `--hrir` on top.
+    pub fn resolve(&self, store: Option<&Store>, base: Settings) -> Result<Settings> {
+        let mut settings = base;
+        if let Some(name) = &self.preset {
+            let preset = match store {
+                Some(store) => store.find(name),
+                None => aurion_engine::preset::builtin_presets()
+                    .into_iter()
+                    .find(|p| p.name.eq_ignore_ascii_case(name)),
+            };
+            settings = preset
+                .with_context(|| format!("no preset named '{name}' (see --list-presets)"))?
+                .settings;
+        }
+        if let Some(list) = &self.fx {
+            settings.enable_effects(list).map_err(|e| anyhow!(e))?;
+        }
+        if let Some(path) = &self.hrir {
+            // Check the file now rather than after the audio has been rerouted.
+            aurion_sofa::load_speaker_set(path, 48_000.0)
+                .with_context(|| format!("cannot load HRIRs from {}", path.display()))?;
+            let path = path.canonicalize().unwrap_or_else(|_| path.clone());
+            settings.surround.hrir = HrirChoice::Sofa { path };
+        }
+        Ok(settings)
     }
 }
 
-impl Fx {
-    pub fn parse_list(list: &str) -> Result<Self> {
-        let mut fx = Self::default();
-        for name in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-            match name {
-                "eq" => fx.eq = true,
-                "bass" => fx.bass = true,
-                "3d" => fx.virtualizer = true,
-                "wide" => fx.wide = true,
-                "ambience" => fx.ambience = true,
-                "night" => fx.night = true,
-                "boost" => fx.boost = true,
-                other => {
-                    bail!("unknown effect '{other}' (use eq,bass,3d,wide,ambience,night,boost)")
-                }
+/// Print built-in and user presets.
+pub fn print_presets(store: Option<&Store>) {
+    let presets = match store {
+        Some(store) => {
+            let (presets, errors) = store.presets();
+            for (path, e) in errors {
+                eprintln!("skipping {}: {e}", path.display());
             }
+            presets
         }
-        Ok(fx)
-    }
-
-    pub fn settings(&self, sample_rate: f32) -> ChainSettings {
-        if self.bypass {
-            return ChainSettings::default();
-        }
-        let mut s = ChainSettings {
-            eq_enabled: self.eq,
-            eq_gains_db: EQ_DEMO_DB,
-            bass_db: if self.bass { 6.0 } else { 0.0 },
-            virtualizer_enabled: self.virtualizer,
-            width: if self.wide { 1.5 } else { 1.0 },
-            ambience_enabled: self.ambience,
-            night_mode: self.night,
-            boost_db: if self.boost { 6.0 } else { 0.0 },
-            ..Default::default()
-        };
-        s.virtualizer.intensity = self.intensity;
-        s.ambience.mix = self.ambience_mix;
-
-        // Automatic pre-amp so EQ and bass boosts do not just hit the limiter.
-        let mut bands: Vec<Band> = Vec::new();
-        if self.eq {
-            bands.extend(
-                GRAPHIC_10_FREQS
-                    .iter()
-                    .zip(EQ_DEMO_DB)
-                    .map(|(&f, g)| Band::peaking(f, OCTAVE_Q, g)),
-            );
-        }
-        if self.bass {
-            bands.push(Band::new(
-                aurion_dsp::biquad::FilterKind::LowShelf,
-                aurion_dsp::chain::BASS_SHELF_HZ,
-                0.707,
-                s.bass_db,
-            ));
-        }
-        s.preamp_db = -peak_gain_db(&bands, sample_rate);
-        s
-    }
-
-    pub fn status(&self) -> String {
-        let on = |b: bool| if b { "ON " } else { "off" };
-        if self.bypass {
-            return "BYPASS (all effects off — press b to return)".into();
-        }
-        format!(
-            "1 EQ {}  2 Bass {}  3 3D {} ({:.0}%)  4 Wide {}  5 Ambience {} ({:.0}%)  6 Night {}  7 Boost {}",
-            on(self.eq),
-            on(self.bass),
-            on(self.virtualizer),
-            self.intensity * 100.0,
-            on(self.wide),
-            on(self.ambience),
-            self.ambience_mix * 100.0,
-            on(self.night),
-            on(self.boost),
-        )
+        None => aurion_engine::preset::builtin_presets(),
+    };
+    for p in presets {
+        let kind = if p.builtin { "built-in" } else { "user" };
+        println!("{:<16} {kind:<9} {}", p.name, p.settings.summary());
     }
 }
 
@@ -169,23 +107,46 @@ impl Drop for RawMode {
 }
 
 /// Help line for the keys handled by [`control_loop`].
-pub const KEYS_HELP: &str =
-    "Keys: 1-7 toggle effects · b bypass (A/B) · +/- 3D intensity · [/] ambience · q quit";
+pub const KEYS_HELP: &str = "Keys: 1 EQ · 2 Bass · 3 3D · 4 Wide · 5 Ambience · 6 Night · 7 Boost · \
+b on/off (A/B) · +/- 3D intensity · [/] ambience · q quit";
 
-/// Interactive loop: redraws `status(&fx)` every 100 ms, maps the effect keys onto
-/// `fx`, calls `apply` after every change and passes any other character key to `extra`.
+/// Apply one effect key to `settings`. Returns `false` for keys it does not handle.
+pub fn apply_key(settings: &mut Settings, key: char) -> bool {
+    match key {
+        '1' => settings.eq.enabled ^= true,
+        '2' => settings.bass.enabled ^= true,
+        '3' => settings.surround.enabled ^= true,
+        '4' => settings.width.enabled ^= true,
+        '5' => settings.ambience.enabled ^= true,
+        '6' => settings.night_mode ^= true,
+        '7' => settings.boost.enabled ^= true,
+        'b' | ' ' => settings.enabled ^= true,
+        '+' | '=' => settings.surround.intensity = (settings.surround.intensity + 0.1).min(1.0),
+        '-' => settings.surround.intensity = (settings.surround.intensity - 0.1).max(0.0),
+        ']' => settings.ambience.mix = (settings.ambience.mix + 0.05).min(1.0),
+        '[' => settings.ambience.mix = (settings.ambience.mix - 0.05).max(0.0),
+        _ => return false,
+    }
+    true
+}
+
+/// Interactive loop: redraws `status(&settings)` every 100 ms, applies the effect
+/// keys to `settings`, calls `apply` after every change and passes other character
+/// keys to `extra` (which may change `settings` and returns whether it did).
 /// Returns when the user presses q, Esc or Ctrl-C. The terminal is restored on exit.
 pub fn control_loop(
-    fx: &mut Fx,
-    mut status: impl FnMut(&Fx) -> String,
-    mut apply: impl FnMut(&Fx),
-    mut extra: impl FnMut(char),
+    settings: &mut Settings,
+    mut status: impl FnMut(&Settings) -> String,
+    mut apply: impl FnMut(&Settings),
+    mut extra: impl FnMut(char, &mut Settings) -> bool,
 ) -> Result<()> {
     let _raw = RawMode::enable()?;
     loop {
-        let mut line = format!("\r{}", status(fx));
+        let mut line = format!("\r{}", status(settings));
         let width = terminal::size().map(|(w, _)| w as usize).unwrap_or(160);
-        line.truncate(width.saturating_sub(1).max(20));
+        if line.chars().count() > width.saturating_sub(1) {
+            line = line.chars().take(width.saturating_sub(1).max(20)).collect();
+        }
         execute!(stdout(), terminal::Clear(terminal::ClearType::CurrentLine))?;
         print!("{line}");
         stdout().flush()?;
@@ -202,29 +163,21 @@ pub fn control_loop(
         else {
             continue;
         };
-        match code {
+        let changed = match code {
             KeyCode::Char('q') | KeyCode::Esc => return Ok(()),
             KeyCode::Char('c') if modifiers.contains(KeyModifiers::CONTROL) => return Ok(()),
-            KeyCode::Char('1') => fx.eq ^= true,
-            KeyCode::Char('2') => fx.bass ^= true,
-            KeyCode::Char('3') => fx.virtualizer ^= true,
-            KeyCode::Char('4') => fx.wide ^= true,
-            KeyCode::Char('5') => fx.ambience ^= true,
-            KeyCode::Char('6') => fx.night ^= true,
-            KeyCode::Char('7') => fx.boost ^= true,
-            KeyCode::Char('b') | KeyCode::Char(' ') => fx.bypass ^= true,
-            KeyCode::Char('+') | KeyCode::Char('=') => fx.intensity = (fx.intensity + 0.1).min(1.0),
-            KeyCode::Char('-') => fx.intensity = (fx.intensity - 0.1).max(0.0),
-            KeyCode::Char(']') => fx.ambience_mix = (fx.ambience_mix + 0.05).min(1.0),
-            KeyCode::Char('[') => fx.ambience_mix = (fx.ambience_mix - 0.05).max(0.0),
-            KeyCode::Char(c) => {
-                extra(c);
-                continue;
-            }
-            _ => continue,
+            KeyCode::Char(c) => apply_key(settings, c) || extra(c, settings),
+            _ => false,
+        };
+        if changed {
+            apply(settings);
         }
-        apply(fx);
     }
+}
+
+/// Fail with a clear message for options a tool does not accept.
+pub fn unexpected(arg: &str) -> Result<()> {
+    bail!("unexpected argument '{arg}' (see --help)")
 }
 
 #[cfg(test)]
@@ -232,24 +185,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fx_list_parsing() {
-        let fx = Fx::parse_list("3d, bass").unwrap();
-        assert!(fx.virtualizer && fx.bass && !fx.eq);
-        assert!(Fx::parse_list("nope").is_err());
+    fn keys_toggle_effects() {
+        let mut s = Settings::default();
+        assert!(apply_key(&mut s, '3'));
+        assert!(s.surround.enabled);
+        assert!(apply_key(&mut s, '-'));
+        assert!((s.surround.intensity - 0.9).abs() < 1e-6);
+        assert!(apply_key(&mut s, 'b'));
+        assert!(!s.enabled);
+        assert!(!apply_key(&mut s, 'x'));
     }
 
     #[test]
-    fn preamp_compensates_boosts() {
-        let fx = Fx {
-            eq: true,
-            bass: true,
-            ..Fx::default()
-        };
-        let s = fx.settings(48_000.0);
-        assert!(s.preamp_db < -5.0, "{}", s.preamp_db);
-        assert_eq!(
-            Fx { bypass: true, ..fx }.settings(48_000.0),
-            ChainSettings::default()
-        );
+    fn args_resolve_preset_then_effects() {
+        let mut args = SettingsArgs::default();
+        let mut rest = vec!["night".to_string(), "3d".to_string()].into_iter();
+        assert!(args.take("--preset", &mut rest).unwrap());
+        assert!(args.take("--fx", &mut rest).unwrap());
+        assert!(!args.take("--other", &mut rest).unwrap());
+        let s = args.resolve(None, Settings::default()).unwrap();
+        assert!(s.night_mode && s.surround.enabled);
+        args.preset = Some("does not exist".into());
+        assert!(args.resolve(None, Settings::default()).is_err());
     }
 }

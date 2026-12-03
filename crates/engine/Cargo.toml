@@ -1,0 +1,14 @@
+[package]
+name = "aurion-engine"
+version = "0.1.0"
+description = "Aurion engine: user settings, presets and the audio backend lifecycle"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+aurion-dsp = { path = "../dsp" }
+aurion-sofa = { path = "../sofa" }
+dirs = "7.0.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"

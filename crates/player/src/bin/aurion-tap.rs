@@ -1,31 +1,38 @@
 //! `aurion-tap`: run everything your Mac plays through the Aurion chain.
 //!
 //! ```text
-//! aurion-tap                  # start with all effects off, toggle with keys
-//! aurion-tap --fx 3d,bass     # start with some effects on
+//! aurion-tap                          # resume the last settings
+//! aurion-tap --preset movie           # start from a preset
+//! aurion-tap --fx 3d,bass --hrir kemar.sofa
+//! aurion-tap --probe 5                # print levels for 5 s, no key controls
 //! ```
 //!
-//! Needs macOS 14.2+. The first run asks for the "System Audio Recording"
-//! permission (for the terminal app that launches it). Original audio is muted
-//! while the tap runs and comes back as soon as it exits.
+//! Needs macOS 14.2+ and the "System Audio Recording" permission for the app that
+//! launches it. Original audio is muted while the tap runs and comes back when it
+//! exits. Settings are remembered between runs; switching the output device (for
+//! example plugging in headphones) moves the processing to the new device.
 
 #[cfg(target_os = "macos")]
 fn main() -> anyhow::Result<()> {
-    use std::cell::RefCell;
-    use std::time::Instant;
+    use std::time::Duration;
 
-    use anyhow::{Context, bail};
-    use aurion_play::{Fx, KEYS_HELP, control_loop, hrir_label, load_hrirs};
-    use aurion_tap::macos::SystemTap;
+    use anyhow::Context;
+    use aurion_engine::{Engine, RunState, Settings, Store};
+    use aurion_play::{
+        KEYS_HELP, SETTINGS_OPTIONS_HELP, SettingsArgs, control_loop, print_presets, unexpected,
+    };
+    use aurion_tap::backend::TapFactory;
+    use aurion_tap::macos::DefaultOutputWatcher;
 
     let mut args = std::env::args().skip(1);
-    let mut fx = Fx::default();
+    let mut options = SettingsArgs::default();
     let mut probe_seconds: Option<u64> = None;
-    let mut hrir: Option<std::path::PathBuf> = None;
+    let mut fresh = false;
     while let Some(arg) = args.next() {
+        if options.take(&arg, &mut args)? {
+            continue;
+        }
         match arg.as_str() {
-            "--fx" => fx = Fx::parse_list(&args.next().context("--fx needs a list")?)?,
-            "--hrir" => hrir = Some(args.next().context("--hrir needs a .sofa file")?.into()),
             "--probe" => {
                 probe_seconds = Some(
                     args.next()
@@ -34,83 +41,145 @@ fn main() -> anyhow::Result<()> {
                         .context("--probe needs a number of seconds")?,
                 )
             }
+            "--fresh" => fresh = true,
             "-h" | "--help" => {
                 println!(
-                    "usage: aurion-tap [--fx eq,bass,3d,wide,ambience,night,boost] [--hrir file.sofa] [--probe SECONDS]\n\
-                     --probe  run without keyboard controls and print levels once per second"
+                    "usage: aurion-tap [options]\n{SETTINGS_OPTIONS_HELP}\n  \
+                     --fresh             ignore the remembered settings\n  \
+                     --probe SECONDS     print levels once per second instead of key controls"
                 );
                 return Ok(());
             }
-            other => bail!("unexpected argument '{other}'"),
+            other => unexpected(other)?,
         }
     }
 
-    // The tap builds its chain at the device rate. This rate only feeds the automatic
-    // pre-amp estimate, which samples 20 Hz–20 kHz and barely depends on it.
-    let preamp_rate = 48_000.0;
-    // Fail fast on a bad file before touching the system audio.
-    if let Some(path) = &hrir {
-        load_hrirs(Some(path), preamp_rate)?;
+    let store = Store::default_location().ok();
+    if options.list_presets {
+        print_presets(store.as_ref());
+        return Ok(());
     }
-    let tap = SystemTap::start_with_hrirs(fx.settings(preamp_rate), |sr| {
-        load_hrirs(hrir.as_deref(), sr).map_err(|e| format!("{e:#}"))
-    })
-    .context("could not start the system audio tap")?;
-    println!(
-        "Aurion is processing all system audio: {}, {}",
-        tap.describe(),
-        hrir_label(hrir.as_deref())
-    );
+    let remembered = match (&store, fresh) {
+        (Some(store), false) => store.load_state().unwrap_or_else(|e| {
+            eprintln!("ignoring remembered settings: {e}");
+            None
+        }),
+        _ => None,
+    };
+    let mut settings = options.resolve(store.as_ref(), remembered.unwrap_or_default())?;
+    // Starting the tool means "process my audio".
+    settings.enabled = true;
+
+    let mut engine = Engine::start(TapFactory, settings.clone());
+    let handle = engine.handle();
+    let _watcher = DefaultOutputWatcher::new(move || handle.device_changed())
+        .context("cannot watch the default output device")?;
+
+    // Wait for the first start so errors are shown before the key loop.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while engine.status().starts == 0
+        && engine.status().state != RunState::Failed
+        && std::time::Instant::now() < deadline
+    {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let status = engine.status();
+    match status.state {
+        RunState::Running => println!("Aurion is processing all system audio: {}", status.device),
+        _ => anyhow::bail!(
+            "could not start the system audio tap: {}",
+            status.error.unwrap_or_else(|| "timed out".into())
+        ),
+    }
+    if let Some(w) = &status.warning {
+        println!("warning: {w}");
+    }
+    if status.device.contains("BlackHole") {
+        println!(
+            "note: the output device is BlackHole, a virtual loopback — nothing reaches your \
+             speakers. Pick your headphones or speakers in System Settings → Sound; Aurion \
+             follows the change."
+        );
+    }
+    println!("3D HRIRs: {}", settings.surround.hrir.label());
 
     if let Some(seconds) = probe_seconds {
         let mut silent_input = true;
-        let mut last_cycles = tap.cycles();
         for _ in 0..seconds {
-            std::thread::sleep(std::time::Duration::from_secs(1));
-            let (input, output) = tap.levels();
-            let cycles = tap.cycles();
-            println!(
-                "{} cycles/s  in {}  out {}",
-                cycles - last_cycles,
-                level(input),
-                level(output)
-            );
-            last_cycles = cycles;
+            std::thread::sleep(Duration::from_secs(1));
+            let (input, output) = engine.levels();
+            println!("in {}  out {}", level(input), level(output));
             silent_input &= input == 0.0;
         }
-        drop(tap);
+        drop(engine);
         if silent_input {
             println!("{SILENT_INPUT_HINT}");
         }
         return Ok(());
     }
-    println!("{KEYS_HELP}");
 
-    // Both the status line and the key handler need the tap.
-    let tap = RefCell::new(tap);
-    let mut last_time = Instant::now();
-    let mut last_cycles = tap.borrow().cycles();
+    println!("{KEYS_HELP} · p next preset");
+    let presets: Vec<_> = match &store {
+        Some(s) => s.presets().0,
+        None => aurion_engine::preset::builtin_presets(),
+    };
+    let mut preset_index: Option<usize> = None;
+    let preset_name = std::cell::RefCell::new(String::new());
+    let mut last_starts = engine.status().starts;
+    let engine = std::cell::RefCell::new(&mut engine);
     let result = control_loop(
-        &mut fx,
-        |fx| {
-            let (now, cycles) = (Instant::now(), tap.borrow().cycles());
-            let per_second = (cycles - last_cycles) as f64
-                / now.duration_since(last_time).as_secs_f64().max(1e-3);
-            (last_time, last_cycles) = (now, cycles);
-            let (input, output) = tap.borrow().levels();
-            format!(
-                "{}  | {per_second:.0} cycles/s  in {}  out {}",
-                fx.status(),
-                level(input),
-                level(output)
-            )
+        &mut settings,
+        |s| {
+            let engine = engine.borrow();
+            let status = engine.status();
+            let (input, output) = engine.levels();
+            let state = match status.state {
+                RunState::Running if status.starts != last_starts => {
+                    last_starts = status.starts;
+                    "restarted on new device".to_string()
+                }
+                RunState::Running => format!("in {}  out {}", level(input), level(output)),
+                RunState::Off => "off — system audio untouched".into(),
+                RunState::Failed => format!(
+                    "FAILED: {}",
+                    status.error.as_deref().unwrap_or("unknown error")
+                ),
+            };
+            let name = preset_name.borrow();
+            let preset = if name.is_empty() {
+                String::new()
+            } else {
+                format!("[{name}] ")
+            };
+            format!("{preset}{}  | {state}", s.summary())
         },
-        |fx| tap.borrow_mut().set_settings(fx.settings(preamp_rate)),
-        |_| {},
+        |s| engine.borrow_mut().update(s.clone()),
+        |key, s| {
+            if key != 'p' || presets.is_empty() {
+                return false;
+            }
+            let i = preset_index.map_or(0, |i| (i + 1) % presets.len());
+            preset_index = Some(i);
+            *preset_name.borrow_mut() = presets[i].name.clone();
+            let hrir = s.surround.hrir.clone();
+            *s = Settings {
+                enabled: true,
+                ..presets[i].settings.clone()
+            };
+            // Presets do not carry a personal HRIR file; keep the one in use.
+            s.surround.hrir = hrir;
+            true
+        },
     );
-    drop(tap);
+    let engine = engine.into_inner();
+    if let Some(store) = &store
+        && let Err(e) = store.save_state(engine.settings())
+    {
+        eprintln!("could not remember settings: {e}");
+    }
+    result?;
     println!("Tap stopped; normal audio restored.");
-    result
+    Ok(())
 }
 
 /// Peak level as dBFS text.
@@ -127,7 +196,7 @@ fn level(peak: f32) -> String {
 const SILENT_INPUT_HINT: &str = "\
 The tap delivered only silence. If audio was playing, macOS most likely did not grant
 \"System Audio Recording\" to the app that launched aurion-tap. Open System Settings →
-Privacy & Security → Screen & System Audio Recording, enable your terminal app under
+Privacy & Security → Screen & System Audio Recording, enable your terminal under
 \"System Audio Recording Only\", then quit and reopen that terminal.";
 
 #[cfg(not(target_os = "macos"))]

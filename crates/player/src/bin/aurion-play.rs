@@ -12,7 +12,10 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
 use anyhow::{Context, Result, anyhow, bail};
 use aurion_dsp::{Chain, ChainSettings, StereoProcessor};
-use aurion_play::{Fx, KEYS_HELP, control_loop, hrir_label, load_hrirs};
+use aurion_engine::{Settings, Store};
+use aurion_play::{
+    KEYS_HELP, SETTINGS_OPTIONS_HELP, SettingsArgs, control_loop, print_presets, unexpected,
+};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
 const BLOCK: usize = 512;
@@ -99,10 +102,11 @@ fn resample(x: &[f32], from: u32, to: u32) -> Vec<f32> {
 // ---------------------------------------------------------------------------
 // Offline render
 
-fn render(audio: &Audio, fx: &Fx, hrir: Option<&Path>, out: &Path) -> Result<()> {
+fn render(audio: &Audio, settings: &Settings, out: &Path) -> Result<()> {
     let sr = audio.sample_rate as f32;
-    let mut chain = Chain::new(sr, &load_hrirs(hrir, sr)?);
-    chain.apply(&fx.settings(sr));
+    let hrirs = settings.surround.hrir.load(sr).map_err(|e| anyhow!(e))?;
+    let mut chain = Chain::new(sr, &hrirs);
+    chain.apply(&settings.chain_settings());
     let latency = chain.latency_samples();
 
     // Pad with the latency so the tail is not cut, then drop the leading delay.
@@ -119,7 +123,7 @@ fn render(audio: &Audio, fx: &Fx, hrir: Option<&Path>, out: &Path) -> Result<()>
         out.display(),
         audio.left.len() as f32 / sr,
         audio.sample_rate,
-        fx.status()
+        settings.summary()
     );
     Ok(())
 }
@@ -156,7 +160,7 @@ fn pick_config(device: &cpal::Device, wanted: u32) -> Result<cpal::SupportedStre
     Ok(default)
 }
 
-fn play(audio: Audio, mut fx: Fx, hrir: Option<&Path>) -> Result<()> {
+fn play(audio: Audio, mut settings: Settings) -> Result<()> {
     let host = cpal::default_host();
     let device = host
         .default_output_device()
@@ -179,8 +183,13 @@ fn play(audio: Audio, mut fx: Fx, hrir: Option<&Path>) -> Result<()> {
     };
     let total = left.len();
 
-    let mut chain = Chain::new(sr as f32, &load_hrirs(hrir, sr as f32)?);
-    chain.apply(&fx.settings(sr as f32));
+    let hrirs = settings
+        .surround
+        .hrir
+        .load(sr as f32)
+        .map_err(|e| anyhow!(e))?;
+    let mut chain = Chain::new(sr as f32, &hrirs);
+    chain.apply(&settings.chain_settings());
     let latency = chain.latency_samples();
 
     let (mut tx, mut rx) = rtrb::RingBuffer::<ChainSettings>::new(64);
@@ -228,8 +237,8 @@ fn play(audio: Audio, mut fx: Fx, hrir: Option<&Path>) -> Result<()> {
     stream.play()?;
 
     println!(
-        "Output: {device_name} — {sr} Hz, {channels} ch, chain latency {latency} samples, {}",
-        hrir_label(hrir)
+        "Output: {device_name} — {sr} Hz, {channels} ch, chain latency {latency} samples, 3D HRIRs: {}",
+        settings.surround.hrir.label()
     );
     if sr != audio.sample_rate {
         println!(
@@ -244,8 +253,8 @@ fn play(audio: Audio, mut fx: Fx, hrir: Option<&Path>) -> Result<()> {
         format!("{}:{:02}", s / 60, s % 60)
     };
     control_loop(
-        &mut fx,
-        |fx| {
+        &mut settings,
+        |s| {
             let p = meters.position.load(Ordering::Relaxed);
             let night = f32::from_bits(meters.night_gr_db.load(Ordering::Relaxed));
             let limiter = f32::from_bits(meters.limiter_gr_db.load(Ordering::Relaxed));
@@ -253,17 +262,18 @@ fn play(audio: Audio, mut fx: Fx, hrir: Option<&Path>) -> Result<()> {
                 "[{} / {}] {}  | GR night {night:5.1} dB  limiter {limiter:5.1} dB",
                 t(p),
                 t(total),
-                fx.status()
+                s.summary()
             )
         },
         // A full queue only happens if the audio thread stalled; the next key press retries.
-        |fx| {
-            let _ = tx.push(fx.settings(sr as f32));
+        |s| {
+            let _ = tx.push(s.chain_settings());
         },
-        |key| {
+        |key, _| {
             if key == 'r' {
                 meters.restart.store(true, Ordering::Relaxed);
             }
+            false
         },
     )?;
     drop(stream);
@@ -275,29 +285,36 @@ fn play(audio: Audio, mut fx: Fx, hrir: Option<&Path>) -> Result<()> {
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let mut input = None;
-    let mut fx = Fx::default();
+    let mut options = SettingsArgs::default();
     let mut render_to = None;
-    let mut hrir: Option<std::path::PathBuf> = None;
     while let Some(arg) = args.next() {
+        if options.take(&arg, &mut args)? {
+            continue;
+        }
         match arg.as_str() {
-            "--fx" => fx = Fx::parse_list(&args.next().context("--fx needs a list")?)?,
             "--render" => render_to = Some(args.next().context("--render needs an output path")?),
-            "--hrir" => hrir = Some(args.next().context("--hrir needs a .sofa file")?.into()),
             "-h" | "--help" => {
                 println!(
-                    "usage: aurion-play <input.wav> [--fx eq,bass,3d,wide,ambience,night,boost] [--hrir file.sofa] [--render out.wav]"
+                    "usage: aurion-play <input.wav> [options]\n{SETTINGS_OPTIONS_HELP}\n  \
+                     --render OUT.wav    process offline into a 32-bit float WAV"
                 );
                 return Ok(());
             }
-            _ if input.is_none() => input = Some(arg),
-            other => bail!("unexpected argument '{other}'"),
+            _ if input.is_none() && !arg.starts_with("--") => input = Some(arg),
+            other => unexpected(other)?,
         }
     }
+    let store = Store::default_location().ok();
+    if options.list_presets {
+        print_presets(store.as_ref());
+        return Ok(());
+    }
+    let settings = options.resolve(store.as_ref(), Settings::default())?;
     let input = input.context("missing input WAV (see --help)")?;
     let audio = read_wav(Path::new(&input))?;
     match render_to {
-        Some(out) => render(&audio, &fx, hrir.as_deref(), Path::new(&out)),
-        None => play(audio, fx, hrir.as_deref()),
+        Some(out) => render(&audio, &settings, Path::new(&out)),
+        None => play(audio, settings),
     }
 }
 #[cfg(test)]
