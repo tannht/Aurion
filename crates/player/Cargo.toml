@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 anyhow = "1.0.105"
 aurion-dsp = { path = "../dsp" }
+aurion-sofa = { path = "../sofa" }
 cpal = "0.18.2"
 crossterm = "0.29.0"
 hound = "3.5.1"

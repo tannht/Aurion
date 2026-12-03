@@ -15,15 +15,17 @@ fn main() -> anyhow::Result<()> {
     use std::time::Instant;
 
     use anyhow::{Context, bail};
-    use aurion_play::{Fx, KEYS_HELP, control_loop};
+    use aurion_play::{Fx, KEYS_HELP, control_loop, hrir_label, load_hrirs};
     use aurion_tap::macos::SystemTap;
 
     let mut args = std::env::args().skip(1);
     let mut fx = Fx::default();
     let mut probe_seconds: Option<u64> = None;
+    let mut hrir: Option<std::path::PathBuf> = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--fx" => fx = Fx::parse_list(&args.next().context("--fx needs a list")?)?,
+            "--hrir" => hrir = Some(args.next().context("--hrir needs a .sofa file")?.into()),
             "--probe" => {
                 probe_seconds = Some(
                     args.next()
@@ -34,7 +36,7 @@ fn main() -> anyhow::Result<()> {
             }
             "-h" | "--help" => {
                 println!(
-                    "usage: aurion-tap [--fx eq,bass,3d,wide,ambience,night,boost] [--probe SECONDS]\n\
+                    "usage: aurion-tap [--fx eq,bass,3d,wide,ambience,night,boost] [--hrir file.sofa] [--probe SECONDS]\n\
                      --probe  run without keyboard controls and print levels once per second"
                 );
                 return Ok(());
@@ -46,9 +48,19 @@ fn main() -> anyhow::Result<()> {
     // The tap builds its chain at the device rate. This rate only feeds the automatic
     // pre-amp estimate, which samples 20 Hz–20 kHz and barely depends on it.
     let preamp_rate = 48_000.0;
-    let tap = SystemTap::start(fx.settings(preamp_rate))
-        .context("could not start the system audio tap")?;
-    println!("Aurion is processing all system audio: {}", tap.describe());
+    // Fail fast on a bad file before touching the system audio.
+    if let Some(path) = &hrir {
+        load_hrirs(Some(path), preamp_rate)?;
+    }
+    let tap = SystemTap::start_with_hrirs(fx.settings(preamp_rate), |sr| {
+        load_hrirs(hrir.as_deref(), sr).map_err(|e| format!("{e:#}"))
+    })
+    .context("could not start the system audio tap")?;
+    println!(
+        "Aurion is processing all system audio: {}, {}",
+        tap.describe(),
+        hrir_label(hrir.as_deref())
+    );
 
     if let Some(seconds) = probe_seconds {
         let mut silent_input = true;

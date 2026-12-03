@@ -2,13 +2,38 @@
 //! effect toggles and the interactive terminal controls.
 
 use std::io::{Write, stdout};
+use std::path::Path;
 use std::time::Duration;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use aurion_dsp::ChainSettings;
 use aurion_dsp::eq::{Band, GRAPHIC_10_FREQS, OCTAVE_Q, peak_gain_db};
+use aurion_dsp::virtualizer::HrirSet;
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use crossterm::{cursor, execute, terminal};
+
+/// HRIRs for the 3D virtualizer at `sample_rate`: measured ones from a SOFA file
+/// when `sofa` is given, otherwise the built-in spherical-head model.
+pub fn load_hrirs(sofa: Option<&Path>, sample_rate: f32) -> Result<HrirSet> {
+    match sofa {
+        Some(path) => aurion_sofa::load_speaker_set(path, sample_rate)
+            .with_context(|| format!("cannot load HRIRs from {}", path.display())),
+        None => Ok(HrirSet::spherical_head(sample_rate)),
+    }
+}
+
+/// Short description of the HRIR source for status output.
+pub fn hrir_label(sofa: Option<&Path>) -> String {
+    match sofa {
+        Some(path) => format!(
+            "HRIR {}",
+            path.file_name()
+                .map(|n| n.to_string_lossy())
+                .unwrap_or_default()
+        ),
+        None => "HRIR spherical-head model".into(),
+    }
+}
 
 /// Demo "smile" curve for the graphic EQ toggle.
 pub const EQ_DEMO_DB: [f32; 10] = [4.0, 3.0, 1.0, 0.0, -1.0, -1.0, 0.0, 2.0, 3.0, 4.0];

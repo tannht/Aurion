@@ -69,6 +69,8 @@ pub enum TapError {
     UnsupportedFormat {
         scope: &'static str,
     },
+    /// The HRIR provider failed for the device's sample rate.
+    Hrir(String),
 }
 
 impl fmt::Display for TapError {
@@ -100,6 +102,7 @@ impl fmt::Display for TapError {
             Self::UnsupportedFormat { scope } => {
                 write!(f, "{scope} stream is not 32-bit float PCM")
             }
+            Self::Hrir(e) => write!(f, "cannot load HRIRs: {e}"),
         }
     }
 }
@@ -412,8 +415,18 @@ pub struct SystemTap {
 unsafe impl Send for SystemTap {}
 
 impl SystemTap {
-    /// Start capturing everything that plays on the default output device.
+    /// Start capturing everything that plays on the default output device, using the
+    /// built-in spherical-head HRIRs for the virtualizer.
     pub fn start(settings: ChainSettings) -> Result<Self> {
+        Self::start_with_hrirs(settings, |sr| Ok(HrirSet::spherical_head(sr)))
+    }
+
+    /// Like [`start`](Self::start), with HRIRs supplied by `hrirs` for the sample rate
+    /// the output device runs at (only known once the aggregate device exists).
+    pub fn start_with_hrirs(
+        settings: ChainSettings,
+        hrirs: impl FnOnce(f32) -> std::result::Result<HrirSet, String>,
+    ) -> Result<Self> {
         let mut tap = Self {
             tap: 0,
             aggregate: 0,
@@ -426,11 +439,15 @@ impl SystemTap {
             info: String::new(),
         };
         // On error, `tap` is dropped here and undoes whatever was already created.
-        tap.build(settings)?;
+        tap.build(settings, hrirs)?;
         Ok(tap)
     }
 
-    fn build(&mut self, settings: ChainSettings) -> Result<()> {
+    fn build(
+        &mut self,
+        settings: ChainSettings,
+        hrirs: impl FnOnce(f32) -> std::result::Result<HrirSet, String>,
+    ) -> Result<()> {
         let output = default_output_device()?;
         let output_uid = get_string(output, kAudioDevicePropertyDeviceUID)?;
         let pid = std::process::id() as i32;
@@ -489,8 +506,8 @@ impl SystemTap {
             None,
         )?;
         let sr = sample_rate as f32;
-        let (mut renderer, mut tx) =
-            Renderer::new(Chain::new(sr, &HrirSet::spherical_head(sr)), MAX_FRAMES);
+        let hrirs = hrirs(sr).map_err(TapError::Hrir)?;
+        let (mut renderer, mut tx) = Renderer::new(Chain::new(sr, &hrirs), MAX_FRAMES);
         renderer.set_input_offset(input_offset);
         self.meters = renderer.meters();
         let _ = tx.push(settings);

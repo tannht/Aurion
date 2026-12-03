@@ -11,9 +11,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
 use anyhow::{Context, Result, anyhow, bail};
-use aurion_dsp::virtualizer::HrirSet;
 use aurion_dsp::{Chain, ChainSettings, StereoProcessor};
-use aurion_play::{Fx, KEYS_HELP, control_loop};
+use aurion_play::{Fx, KEYS_HELP, control_loop, hrir_label, load_hrirs};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
 const BLOCK: usize = 512;
@@ -100,9 +99,9 @@ fn resample(x: &[f32], from: u32, to: u32) -> Vec<f32> {
 // ---------------------------------------------------------------------------
 // Offline render
 
-fn render(audio: &Audio, fx: &Fx, out: &Path) -> Result<()> {
+fn render(audio: &Audio, fx: &Fx, hrir: Option<&Path>, out: &Path) -> Result<()> {
     let sr = audio.sample_rate as f32;
-    let mut chain = Chain::new(sr, &HrirSet::spherical_head(sr));
+    let mut chain = Chain::new(sr, &load_hrirs(hrir, sr)?);
     chain.apply(&fx.settings(sr));
     let latency = chain.latency_samples();
 
@@ -157,7 +156,7 @@ fn pick_config(device: &cpal::Device, wanted: u32) -> Result<cpal::SupportedStre
     Ok(default)
 }
 
-fn play(audio: Audio, mut fx: Fx) -> Result<()> {
+fn play(audio: Audio, mut fx: Fx, hrir: Option<&Path>) -> Result<()> {
     let host = cpal::default_host();
     let device = host
         .default_output_device()
@@ -180,7 +179,7 @@ fn play(audio: Audio, mut fx: Fx) -> Result<()> {
     };
     let total = left.len();
 
-    let mut chain = Chain::new(sr as f32, &HrirSet::spherical_head(sr as f32));
+    let mut chain = Chain::new(sr as f32, &load_hrirs(hrir, sr as f32)?);
     chain.apply(&fx.settings(sr as f32));
     let latency = chain.latency_samples();
 
@@ -228,7 +227,10 @@ fn play(audio: Audio, mut fx: Fx) -> Result<()> {
     )?;
     stream.play()?;
 
-    println!("Output: {device_name} — {sr} Hz, {channels} ch, chain latency {latency} samples");
+    println!(
+        "Output: {device_name} — {sr} Hz, {channels} ch, chain latency {latency} samples, {}",
+        hrir_label(hrir)
+    );
     if sr != audio.sample_rate {
         println!(
             "(file is {} Hz; resampled linearly to {sr} Hz)",
@@ -275,13 +277,15 @@ fn main() -> Result<()> {
     let mut input = None;
     let mut fx = Fx::default();
     let mut render_to = None;
+    let mut hrir: Option<std::path::PathBuf> = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--fx" => fx = Fx::parse_list(&args.next().context("--fx needs a list")?)?,
             "--render" => render_to = Some(args.next().context("--render needs an output path")?),
+            "--hrir" => hrir = Some(args.next().context("--hrir needs a .sofa file")?.into()),
             "-h" | "--help" => {
                 println!(
-                    "usage: aurion-play <input.wav> [--fx eq,bass,3d,wide,ambience,night,boost] [--render out.wav]"
+                    "usage: aurion-play <input.wav> [--fx eq,bass,3d,wide,ambience,night,boost] [--hrir file.sofa] [--render out.wav]"
                 );
                 return Ok(());
             }
@@ -292,8 +296,8 @@ fn main() -> Result<()> {
     let input = input.context("missing input WAV (see --help)")?;
     let audio = read_wav(Path::new(&input))?;
     match render_to {
-        Some(out) => render(&audio, &fx, Path::new(&out)),
-        None => play(audio, fx),
+        Some(out) => render(&audio, &fx, hrir.as_deref(), Path::new(&out)),
+        None => play(audio, fx, hrir.as_deref()),
     }
 }
 #[cfg(test)]
