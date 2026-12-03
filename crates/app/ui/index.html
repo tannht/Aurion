@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aurion</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="title-row">
+      <h1>Aurion</h1>
+      <label class="switch big" title="Turn Aurion on or off">
+        <input type="checkbox" id="enabled">
+        <span></span>
+      </label>
+    </div>
+    <p id="status" class="status">Starting…</p>
+    <p id="warning" class="warning" hidden></p>
+    <button id="restart" class="small" hidden>Try again</button>
+    <div class="meters" aria-label="Signal levels">
+      <div class="meter"><span>In</span><div class="bar"><i id="meter-in"></i></div></div>
+      <div class="meter"><span>Out</span><div class="bar"><i id="meter-out"></i></div></div>
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      <div class="card-head">
+        <h2>Presets</h2>
+      </div>
+      <div class="row">
+        <select id="preset" aria-label="Preset"></select>
+        <button id="preset-delete" class="small" title="Delete this user preset">Delete</button>
+      </div>
+      <div class="row">
+        <input id="preset-name" type="text" placeholder="Save current settings as…" maxlength="60">
+        <button id="preset-save" class="small">Save</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Headphones</h2>
+        <label class="switch" title="Headphone correction on/off"><input type="checkbox" data-path="correction.enabled"><span></span></label>
+      </div>
+      <p id="hp-current" class="muted">No headphone correction selected.</p>
+      <div class="row">
+        <input id="hp-query" type="search" placeholder="Search your headphones, e.g. HD 600" autocomplete="off">
+        <button id="hp-clear" class="small" title="Remove headphone correction">Clear</button>
+      </div>
+      <ul id="hp-results" class="results" hidden></ul>
+      <p class="credit">Correction data from AutoEq by Jaakko Pasanen (github.com/jaakkopasanen/AutoEq, MIT licence).</p>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Equalizer</h2>
+        <label class="switch"><input type="checkbox" data-path="eq.enabled"><span></span></label>
+      </div>
+      <div id="eq" class="eq"></div>
+      <div class="row end"><button id="eq-flat" class="small">Flat</button></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>3D Surround</h2>
+        <label class="switch"><input type="checkbox" data-path="surround.enabled"><span></span></label>
+      </div>
+      <label class="slider">Intensity <output data-for="surround.intensity"></output>
+        <input type="range" min="0" max="1" step="0.01" data-path="surround.intensity" data-format="percent">
+      </label>
+      <div class="row">
+        <span id="hrir-label" class="muted grow"></span>
+        <button id="hrir-choose" class="small">Choose SOFA…</button>
+        <button id="hrir-default" class="small">Built-in</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Bass</h2>
+        <label class="switch"><input type="checkbox" data-path="bass.enabled"><span></span></label>
+      </div>
+      <label class="slider">Level <output data-for="bass.amount"></output>
+        <input type="range" min="-12" max="12" step="0.5" data-path="bass.amount" data-format="db">
+      </label>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Ambience</h2>
+        <label class="switch"><input type="checkbox" data-path="ambience.enabled"><span></span></label>
+      </div>
+      <label class="slider">Amount <output data-for="ambience.mix"></output>
+        <input type="range" min="0" max="0.6" step="0.01" data-path="ambience.mix" data-format="percent">
+      </label>
+      <label class="slider">Room size <output data-for="ambience.size"></output>
+        <input type="range" min="0" max="1" step="0.01" data-path="ambience.size" data-format="percent">
+      </label>
+      <label class="slider">Decay <output data-for="ambience.decay_s"></output>
+        <input type="range" min="0.3" max="5" step="0.1" data-path="ambience.decay_s" data-format="seconds">
+      </label>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Stereo width</h2>
+        <label class="switch"><input type="checkbox" data-path="width.enabled"><span></span></label>
+      </div>
+      <label class="slider">Width <output data-for="width.amount"></output>
+        <input type="range" min="0" max="2" step="0.05" data-path="width.amount" data-format="percent">
+      </label>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Volume boost</h2>
+        <label class="switch"><input type="checkbox" data-path="boost.enabled"><span></span></label>
+      </div>
+      <label class="slider">Boost <output data-for="boost.amount"></output>
+        <input type="range" min="0" max="12" step="0.5" data-path="boost.amount" data-format="db">
+      </label>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Night mode</h2>
+        <label class="switch"><input type="checkbox" data-path="night_mode"><span></span></label>
+      </div>
+      <p class="muted">Evens out loud and quiet passages for late listening.</p>
+    </section>
+  </main>
+
+  <footer>
+    <label class="check"><input type="checkbox" id="autostart"> Launch at login</label>
+    <p class="muted">Toggle anywhere with <kbd id="shortcut"></kbd>. Closing this window keeps Aurion running in the menu bar.</p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

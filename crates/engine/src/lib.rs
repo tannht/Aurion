@@ -11,6 +11,7 @@ pub mod engine;
 pub mod preset;
 pub mod settings;
 
+pub use aurion_dsp::ChainSettings;
 pub use engine::{Backend, BackendFactory, Engine, EngineConfig, EngineHandle, RunState, Status};
 pub use preset::{Preset, Store, StoreError};
 pub use settings::{HrirChoice, Settings};

@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/dsp", "crates/sofa", "crates/autoeq", "crates/engine", "crates/player", "crates/tap"]
+members = ["crates/dsp", "crates/sofa", "crates/autoeq", "crates/engine", "crates/player", "crates/tap", "crates/app"]
 
 [workspace.package]
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.94"
 publish = false

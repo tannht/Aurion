@@ -79,13 +79,13 @@ impl ParametricEq {
             let words: Vec<&str> = rest.split_whitespace().collect();
             if key == "preamp" {
                 eq.preamp_db = parse_number(words.first().copied(), "pre-amp").map_err(err)?;
-            } else if key.starts_with("filter") {
-                if let Some(filter) = parse_filter(&words).map_err(err)? {
-                    if eq.filters.len() == MAX_FILTERS {
-                        return Err(err(format!("more than {MAX_FILTERS} filters")));
-                    }
-                    eq.filters.push(filter);
+            } else if key.starts_with("filter")
+                && let Some(filter) = parse_filter(&words).map_err(err)?
+            {
+                if eq.filters.len() == MAX_FILTERS {
+                    return Err(err(format!("more than {MAX_FILTERS} filters")));
                 }
+                eq.filters.push(filter);
             }
             // Other keys (Device, Include, ...) carry nothing Aurion uses.
         }

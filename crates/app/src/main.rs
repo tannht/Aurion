@@ -1,0 +1,448 @@
+//! Aurion desktop app: a menu-bar item and a control window around the engine.
+//!
+//! The window is plain HTML/JS (`ui/`) talking to the commands below through
+//! `window.__TAURI__.core.invoke`. Settings are remembered after every change.
+//! Closing the window only hides it; Aurion keeps running in the menu bar.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::sync::Mutex;
+
+use aurion_autoeq::Entry;
+use aurion_autoeq::fetch::{AutoEq, Freshness};
+use aurion_engine::settings::{CorrectionSettings, HeadphoneProfile};
+use aurion_engine::{BackendFactory, Engine, HrirChoice, RunState, Settings, Store};
+use serde::Serialize;
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent, Wry};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+/// Toggles Aurion on and off from anywhere.
+const TOGGLE_SHORTCUT: &str = "CmdOrCtrl+Alt+Shift+A";
+/// Event sent to the window when settings change outside it (menu bar, hotkey).
+const SETTINGS_EVENT: &str = "settings-changed";
+
+#[cfg(target_os = "macos")]
+fn backend_factory() -> impl BackendFactory {
+    aurion_tap::backend::TapFactory
+}
+
+#[cfg(not(target_os = "macos"))]
+fn backend_factory() -> impl BackendFactory {
+    struct Unsupported;
+    impl BackendFactory for Unsupported {
+        fn start(
+            &mut self,
+            _: &aurion_engine::ChainSettings,
+            _: &HrirChoice,
+        ) -> Result<Box<dyn aurion_engine::Backend>, String> {
+            Err("system audio capture is not available on this platform yet".into())
+        }
+    }
+    Unsupported
+}
+
+struct AppState {
+    engine: Mutex<Engine>,
+    store: Option<Store>,
+    /// AutoEq client and index, loaded on first search.
+    autoeq: Mutex<Option<(AutoEq, Vec<Entry>)>>,
+    /// Menu-bar "Aurion On" item, kept in sync with the settings.
+    toggle_item: Mutex<Option<CheckMenuItem<Wry>>>,
+    #[cfg(target_os = "macos")]
+    _watcher: Mutex<Option<aurion_tap::macos::DefaultOutputWatcher>>,
+}
+
+impl AppState {
+    fn settings(&self) -> Settings {
+        self.engine.lock().expect("engine lock").settings().clone()
+    }
+
+    /// Apply, remember and reflect new settings.
+    fn set(&self, settings: Settings) -> Settings {
+        let applied = {
+            let mut engine = self.engine.lock().expect("engine lock");
+            engine.update(settings);
+            engine.settings().clone()
+        };
+        if let Some(store) = &self.store
+            && let Err(e) = store.save_state(&applied)
+        {
+            eprintln!("could not remember settings: {e}");
+        }
+        if let Some(item) = self.toggle_item.lock().expect("menu lock").as_ref() {
+            let _ = item.set_checked(applied.enabled);
+        }
+        applied
+    }
+}
+
+#[derive(Serialize)]
+struct UiStatus {
+    /// "off", "running" or "failed".
+    state: &'static str,
+    device: String,
+    error: Option<String>,
+    warning: Option<String>,
+    /// Peak levels since the last poll, in dBFS (None when silent).
+    input_db: Option<f32>,
+    output_db: Option<f32>,
+}
+
+#[derive(Serialize)]
+struct UiPreset {
+    name: String,
+    builtin: bool,
+}
+
+#[derive(Serialize)]
+struct UiState {
+    settings: Settings,
+    presets: Vec<UiPreset>,
+    shortcut: &'static str,
+}
+
+fn db(peak: f32) -> Option<f32> {
+    (peak > 0.0).then(|| 20.0 * peak.log10())
+}
+
+fn presets(state: &AppState) -> Vec<aurion_engine::Preset> {
+    match &state.store {
+        Some(store) => store.presets().0,
+        None => aurion_engine::preset::builtin_presets(),
+    }
+}
+
+#[tauri::command]
+fn get_state(state: State<AppState>) -> UiState {
+    UiState {
+        settings: state.settings(),
+        presets: presets(&state)
+            .into_iter()
+            .map(|p| UiPreset {
+                name: p.name,
+                builtin: p.builtin,
+            })
+            .collect(),
+        shortcut: TOGGLE_SHORTCUT,
+    }
+}
+
+#[tauri::command]
+fn poll_status(state: State<AppState>) -> UiStatus {
+    let engine = state.engine.lock().expect("engine lock");
+    let status = engine.status();
+    let (input, output) = engine.levels();
+    UiStatus {
+        state: match status.state {
+            RunState::Off => "off",
+            RunState::Running => "running",
+            RunState::Failed => "failed",
+        },
+        device: status.device,
+        error: status.error,
+        warning: status.warning,
+        input_db: db(input),
+        output_db: db(output),
+    }
+}
+
+#[tauri::command]
+fn set_settings(state: State<AppState>, settings: Settings) -> Settings {
+    state.set(settings)
+}
+
+#[tauri::command]
+fn restart_engine(state: State<AppState>) {
+    state.engine.lock().expect("engine lock").restart();
+}
+
+#[tauri::command]
+fn apply_preset(state: State<AppState>, name: String) -> Result<Settings, String> {
+    let preset = presets(&state)
+        .into_iter()
+        .find(|p| p.name == name)
+        .ok_or_else(|| format!("no preset named '{name}'"))?;
+    let current = state.settings();
+    let next = Settings {
+        enabled: current.enabled,
+        ..current.with_preset(&preset.settings)
+    };
+    Ok(state.set(next))
+}
+
+#[tauri::command]
+fn save_preset(state: State<AppState>, name: String) -> Result<(), String> {
+    let store = state.store.as_ref().ok_or("no configuration folder")?;
+    store
+        .save_preset(&name, &state.settings())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_preset(state: State<AppState>, name: String) -> Result<(), String> {
+    let store = state.store.as_ref().ok_or("no configuration folder")?;
+    store
+        .delete_preset(&name)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[derive(Serialize)]
+struct SearchResult {
+    hits: Vec<Entry>,
+    /// The headphone list could only be read from an outdated cache.
+    stale: bool,
+}
+
+#[tauri::command]
+async fn search_headphones(app: AppHandle, query: String) -> Result<SearchResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let mut cache = state.autoeq.lock().map_err(|_| "busy")?;
+        let mut stale = false;
+        if cache.is_none() {
+            let client = AutoEq::new().map_err(|e| e.to_string())?;
+            let (entries, freshness) = client.index().map_err(|e| e.to_string())?;
+            stale = freshness == Freshness::Stale;
+            *cache = Some((client, entries));
+        }
+        let (_, entries) = cache.as_ref().expect("loaded above");
+        let hits = aurion_autoeq::search(entries, &query)
+            .into_iter()
+            .take(30)
+            .cloned()
+            .collect();
+        Ok(SearchResult { hits, stale })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn select_headphones(app: AppHandle, entry: Entry) -> Result<Settings, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let eq = {
+            let mut cache = state.autoeq.lock().map_err(|_| "busy")?;
+            if cache.is_none() {
+                let client = AutoEq::new().map_err(|e| e.to_string())?;
+                *cache = Some((client, Vec::new()));
+            }
+            let (client, _) = cache.as_ref().expect("set above");
+            client.profile(&entry).map_err(|e| e.to_string())?
+        };
+        let mut settings = state.settings();
+        settings.correction = CorrectionSettings {
+            enabled: true,
+            profile: Some(HeadphoneProfile {
+                name: entry.name.clone(),
+                source: entry.source.clone(),
+                filters: eq.filters,
+            }),
+        };
+        Ok(state.set(settings))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn clear_headphones(state: State<AppState>) -> Settings {
+    let mut settings = state.settings();
+    settings.correction = CorrectionSettings::default();
+    state.set(settings)
+}
+
+/// Use measured HRIRs from `path`, or the built-in model when `path` is None.
+#[tauri::command]
+async fn set_hrir(app: AppHandle, path: Option<String>) -> Result<Settings, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let hrir = match path {
+            Some(p) => {
+                aurion_sofa::load_speaker_set(&p, 48_000.0).map_err(|e| e.to_string())?;
+                HrirChoice::Sofa { path: p.into() }
+            }
+            None => HrirChoice::SphericalHead,
+        };
+        let mut settings = state.settings();
+        settings.surround.hrir = hrir;
+        Ok(state.set(settings))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn show_window(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+/// Change settings from outside the window and tell the window about it.
+fn update_from_outside(app: &AppHandle, change: impl FnOnce(&mut Settings)) {
+    let state = app.state::<AppState>();
+    let mut settings = state.settings();
+    change(&mut settings);
+    let applied = state.set(settings);
+    let _ = app.emit(SETTINGS_EVENT, applied);
+}
+
+fn build_tray(app: &AppHandle, enabled: bool) -> tauri::Result<CheckMenuItem<Wry>> {
+    let toggle = CheckMenuItem::with_id(app, "toggle", "Aurion On", true, enabled, None::<&str>)?;
+    let state = app.state::<AppState>();
+    let preset_items = presets(&state)
+        .into_iter()
+        .map(|p| {
+            MenuItem::with_id(
+                app,
+                format!("preset:{}", p.name),
+                &p.name,
+                true,
+                None::<&str>,
+            )
+        })
+        .collect::<tauri::Result<Vec<_>>>()?;
+    let preset_refs: Vec<&dyn tauri::menu::IsMenuItem<Wry>> = preset_items
+        .iter()
+        .map(|i| i as &dyn tauri::menu::IsMenuItem<Wry>)
+        .collect();
+    let presets_menu = Submenu::with_items(app, "Presets", true, &preset_refs)?;
+    let open = MenuItem::with_id(app, "open", "Open Aurion…", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Aurion", true, None::<&str>)?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &toggle,
+            &PredefinedMenuItem::separator(app)?,
+            &presets_menu,
+            &PredefinedMenuItem::separator(app)?,
+            &open,
+            &quit,
+        ],
+    )?;
+
+    let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?;
+    TrayIconBuilder::with_id("aurion")
+        // Drawn as a template so macOS tints it for light and dark menu bars.
+        .icon_templated(icon)
+        .tooltip("Aurion")
+        .menu(&menu)
+        .show_menu_on_left_click(true)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "toggle" => update_from_outside(app, |s| s.enabled = !s.enabled),
+            "open" => show_window(app),
+            "quit" => app.exit(0),
+            id => {
+                if let Some(name) = id.strip_prefix("preset:") {
+                    let state = app.state::<AppState>();
+                    if let Some(p) = presets(&state).into_iter().find(|p| p.name == name) {
+                        update_from_outside(app, |s| *s = s.with_preset(&p.settings));
+                    }
+                }
+            }
+        })
+        .build(app)?;
+    Ok(toggle)
+}
+
+fn main() {
+    let store = Store::default_location().ok();
+    let mut settings = store
+        .as_ref()
+        .and_then(|s| s.load_state().ok().flatten())
+        .unwrap_or_default();
+    // Launching Aurion means "process my audio".
+    settings.enabled = true;
+    let engine = Engine::start(backend_factory(), settings.clone());
+
+    #[cfg(target_os = "macos")]
+    let watcher = {
+        let handle = engine.handle();
+        aurion_tap::macos::DefaultOutputWatcher::new(move || handle.device_changed())
+            .map_err(|e| eprintln!("cannot watch output devices: {e}"))
+            .ok()
+    };
+
+    let state = AppState {
+        engine: Mutex::new(engine),
+        store,
+        autoeq: Mutex::new(None),
+        toggle_item: Mutex::new(None),
+        #[cfg(target_os = "macos")]
+        _watcher: Mutex::new(watcher),
+    };
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        update_from_outside(app, |s| s.enabled = !s.enabled);
+                    }
+                })
+                .build(),
+        )
+        .manage(state)
+        .invoke_handler(tauri::generate_handler![
+            get_state,
+            poll_status,
+            set_settings,
+            restart_engine,
+            apply_preset,
+            save_preset,
+            delete_preset,
+            search_headphones,
+            select_headphones,
+            clear_headphones,
+            set_hrir,
+        ])
+        .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
+            let toggle = build_tray(app.handle(), settings.enabled)?;
+            *app.state::<AppState>()
+                .toggle_item
+                .lock()
+                .expect("menu lock") = Some(toggle);
+
+            if let Err(e) = app.global_shortcut().register(TOGGLE_SHORTCUT) {
+                eprintln!("could not register {TOGGLE_SHORTCUT}: {e}");
+            }
+            // First launch: show the window so the user sees what Aurion is doing.
+            show_window(app.handle());
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                // Keep running in the menu bar.
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building Aurion")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                // Remember the settings, then release the system audio before the
+                // process ends (managed state is not guaranteed to be dropped).
+                let state = app.state::<AppState>();
+                if let Some(store) = &state.store {
+                    let _ = store.save_state(&state.settings());
+                }
+                if let Ok(mut engine) = state.engine.lock() {
+                    engine.stop();
+                }
+            }
+        });
+}

@@ -115,7 +115,7 @@ fn extra_output_channels_are_silenced() {
         }],
     );
 
-    for (i, frame) in output.chunks_exact(4).enumerate() {
+    for (i, frame) in output.as_chunks::<4>().0.iter().enumerate() {
         assert_eq!(frame[2], 0.0, "channel 3 at frame {i}");
         assert_eq!(frame[3], 0.0, "channel 4 at frame {i}");
     }
