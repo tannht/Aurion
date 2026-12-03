@@ -1,0 +1,15 @@
+[package]
+name = "aurion-play"
+version = "0.1.0"
+description = "Play or render a WAV file through the Aurion DSP chain (listening test tool)"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+aurion-dsp = { path = "../dsp" }
+cpal = "0.18.2"
+crossterm = "0.29.0"
+hound = "3.5.1"
+rtrb = "0.4.1"

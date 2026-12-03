@@ -1,0 +1,10 @@
+[package]
+name = "aurion-dsp"
+version = "0.1.0"
+description = "Realtime audio DSP building blocks for Aurion"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+realfft = "3.5.1"
