@@ -18,7 +18,7 @@ pub struct Meters {
 }
 
 impl Meters {
-    fn record(&self, input: f32, output: f32) {
+    pub(crate) fn record(&self, input: f32, output: f32) {
         self.input_peak
             .fetch_max(input.to_bits(), Ordering::Relaxed);
         self.output_peak

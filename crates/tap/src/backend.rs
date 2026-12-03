@@ -1,11 +1,14 @@
-//! [`aurion_engine`] backend for the macOS system tap.
+//! [`aurion_engine`] backend for the platform's system capture.
 
 use aurion_dsp::ChainSettings;
 use aurion_engine::{Backend, BackendFactory, HrirChoice};
 
+#[cfg(target_os = "macos")]
 use crate::macos::SystemTap;
+#[cfg(target_os = "windows")]
+use crate::windows::SystemTap;
 
-/// Starts a [`SystemTap`] on the current default output device.
+/// Starts the platform `SystemTap` on the current output device.
 #[derive(Default)]
 pub struct TapFactory;
 

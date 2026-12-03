@@ -23,12 +23,12 @@ const TOGGLE_SHORTCUT: &str = "CmdOrCtrl+Alt+Shift+A";
 /// Event sent to the window when settings change outside it (menu bar, hotkey).
 const SETTINGS_EVENT: &str = "settings-changed";
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn backend_factory() -> impl BackendFactory {
     aurion_tap::backend::TapFactory
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn backend_factory() -> impl BackendFactory {
     struct Unsupported;
     impl BackendFactory for Unsupported {
@@ -50,8 +50,8 @@ struct AppState {
     autoeq: Mutex<Option<(AutoEq, Vec<Entry>)>>,
     /// Menu-bar "Aurion On" item, kept in sync with the settings.
     toggle_item: Mutex<Option<CheckMenuItem<Wry>>>,
-    #[cfg(target_os = "macos")]
-    _watcher: Mutex<Option<aurion_tap::macos::DefaultOutputWatcher>>,
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    _watcher: Mutex<Option<aurion_tap::DefaultOutputWatcher>>,
 }
 
 impl AppState {
@@ -360,10 +360,10 @@ fn main() {
     settings.enabled = true;
     let engine = Engine::start(backend_factory(), settings.clone());
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     let watcher = {
         let handle = engine.handle();
-        aurion_tap::macos::DefaultOutputWatcher::new(move || handle.device_changed())
+        aurion_tap::DefaultOutputWatcher::new(move || handle.device_changed())
             .map_err(|e| eprintln!("cannot watch output devices: {e}"))
             .ok()
     };
@@ -373,7 +373,7 @@ fn main() {
         store,
         autoeq: Mutex::new(None),
         toggle_item: Mutex::new(None),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         _watcher: Mutex::new(watcher),
     };
 

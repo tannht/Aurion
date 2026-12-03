@@ -7,12 +7,13 @@
 //! aurion-tap --probe 5                # print levels for 5 s, no key controls
 //! ```
 //!
-//! Needs macOS 14.2+ and the "System Audio Recording" permission for the app that
-//! launches it. Original audio is muted while the tap runs and comes back when it
-//! exits. Settings are remembered between runs; switching the output device (for
+//! macOS: needs 14.2+ and the "System Audio Recording" permission for the app that
+//! launches it; original audio is muted while the tap runs and comes back when it
+//! exits. Windows: needs VB-CABLE, with "CABLE Input" as the default playback
+//! device; Aurion plays the processed audio on your real device. Settings are remembered between runs; switching the output device (for
 //! example plugging in headphones) moves the processing to the new device.
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn main() -> anyhow::Result<()> {
     use std::time::Duration;
 
@@ -22,8 +23,8 @@ fn main() -> anyhow::Result<()> {
         KEYS_HELP, SETTINGS_OPTIONS_HELP, SettingsArgs, control_loop, print_headphone_search,
         print_presets, unexpected,
     };
+    use aurion_tap::DefaultOutputWatcher;
     use aurion_tap::backend::TapFactory;
-    use aurion_tap::macos::DefaultOutputWatcher;
 
     let mut args = std::env::args().skip(1);
     let mut options = SettingsArgs::default();
@@ -185,7 +186,7 @@ fn main() -> anyhow::Result<()> {
 }
 
 /// Peak level as dBFS text.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn level(peak: f32) -> String {
     if peak <= 0.0 {
         "  silent".into()
@@ -194,6 +195,12 @@ fn level(peak: f32) -> String {
     }
 }
 
+#[cfg(target_os = "windows")]
+const SILENT_INPUT_HINT: &str = "\
+Aurion received only silence. If audio was playing, make sure \"CABLE Input\" is the
+default playback device (Settings → System → Sound → Output), so apps play into the
+cable instead of straight to your speakers.";
+
 #[cfg(target_os = "macos")]
 const SILENT_INPUT_HINT: &str = "\
 The tap delivered only silence. If audio was playing, macOS most likely did not grant
@@ -201,8 +208,8 @@ The tap delivered only silence. If audio was playing, macOS most likely did not 
 Privacy & Security → Screen & System Audio Recording, enable your terminal under
 \"System Audio Recording Only\", then quit and reopen that terminal.";
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn main() {
-    eprintln!("aurion-tap currently supports macOS only");
+    eprintln!("aurion-tap supports macOS and Windows only");
     std::process::exit(1);
 }

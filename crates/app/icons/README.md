@@ -14,6 +14,8 @@ for sz in 16 32 128 256 512; do
   sips -z $((sz*2)) $((sz*2)) icon-1024.png --out /tmp/Aurion.iconset/icon_${sz}x${sz}@2x.png
 done
 iconutil -c icns /tmp/Aurion.iconset -o icon.icns
+for sz in 16 32 48 256; do sips -z $sz $sz icon-1024.png --out /tmp/ico-$sz.png; done
+python3 make_ico.py icon.ico /tmp/ico-16.png /tmp/ico-32.png /tmp/ico-48.png /tmp/ico-256.png
 rm icon-1024.png
 ```
 

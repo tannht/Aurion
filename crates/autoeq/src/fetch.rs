@@ -81,9 +81,14 @@ impl AutoEq {
     }
 
     pub fn with(base_url: &str, cache: impl Into<PathBuf>) -> Self {
+        let tls = ureq::tls::TlsConfig::builder()
+            .provider(ureq::tls::TlsProvider::NativeTls)
+            .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+            .build();
         let config = ureq::Agent::config_builder()
             .timeout_global(Some(TIMEOUT))
             .user_agent("aurion")
+            .tls_config(tls)
             .build();
         Self {
             base_url: base_url.trim_end_matches('/').to_string(),
