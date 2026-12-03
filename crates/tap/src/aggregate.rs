@@ -15,6 +15,8 @@ use objc2_core_audio::{
 use objc2_core_foundation::{CFArray, CFDictionary, CFNumber, CFRetained, CFString, CFType};
 
 pub const AGGREGATE_NAME: &str = "Aurion Tap";
+/// Prefix of every aggregate device UID Aurion creates.
+pub const UID_PREFIX: &str = "dev.aurion.tap.";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AggregateSpec {
@@ -37,7 +39,7 @@ impl AggregateSpec {
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         Self {
             name: AGGREGATE_NAME.to_string(),
-            uid: format!("dev.aurion.tap.{}.{nanos}.{n}", std::process::id()),
+            uid: format!("{UID_PREFIX}{}.{nanos}.{n}", std::process::id()),
             output_uid: output_uid.to_string(),
             tap_uid: tap_uid.to_string(),
         }

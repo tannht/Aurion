@@ -147,22 +147,14 @@ impl Drop for RawMode {
 pub const KEYS_HELP: &str =
     "Keys: 1-7 toggle effects · b bypass (A/B) · +/- 3D intensity · [/] ambience · q quit";
 
-/// What a caller-specific key did.
-pub enum Extra {
-    /// Not a key the caller handles.
-    Ignored,
-    /// Handled; settings did not change.
-    Handled,
-}
-
 /// Interactive loop: redraws `status(&fx)` every 100 ms, maps the effect keys onto
-/// `fx`, calls `apply` after every change and offers other keys to `extra`.
+/// `fx`, calls `apply` after every change and passes any other character key to `extra`.
 /// Returns when the user presses q, Esc or Ctrl-C. The terminal is restored on exit.
 pub fn control_loop(
     fx: &mut Fx,
     mut status: impl FnMut(&Fx) -> String,
     mut apply: impl FnMut(&Fx),
-    mut extra: impl FnMut(char) -> Extra,
+    mut extra: impl FnMut(char),
 ) -> Result<()> {
     let _raw = RawMode::enable()?;
     loop {
@@ -201,7 +193,7 @@ pub fn control_loop(
             KeyCode::Char(']') => fx.ambience_mix = (fx.ambience_mix + 0.05).min(1.0),
             KeyCode::Char('[') => fx.ambience_mix = (fx.ambience_mix - 0.05).max(0.0),
             KeyCode::Char(c) => {
-                let _ = extra(c);
+                extra(c);
                 continue;
             }
             _ => continue,

@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use anyhow::{Context, Result, anyhow, bail};
 use aurion_dsp::virtualizer::HrirSet;
 use aurion_dsp::{Chain, ChainSettings, StereoProcessor};
-use aurion_play::{Extra, Fx, KEYS_HELP, control_loop};
+use aurion_play::{Fx, KEYS_HELP, control_loop};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
 const BLOCK: usize = 512;
@@ -258,12 +258,10 @@ fn play(audio: Audio, mut fx: Fx) -> Result<()> {
         |fx| {
             let _ = tx.push(fx.settings(sr as f32));
         },
-        |key| match key {
-            'r' => {
+        |key| {
+            if key == 'r' {
                 meters.restart.store(true, Ordering::Relaxed);
-                Extra::Handled
             }
-            _ => Extra::Ignored,
         },
     )?;
     drop(stream);

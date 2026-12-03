@@ -11,8 +11,11 @@
 
 #[cfg(target_os = "macos")]
 fn main() -> anyhow::Result<()> {
+    use std::cell::RefCell;
+    use std::time::Instant;
+
     use anyhow::{Context, bail};
-    use aurion_play::{Extra, Fx, KEYS_HELP, control_loop};
+    use aurion_play::{Fx, KEYS_HELP, control_loop};
     use aurion_tap::macos::SystemTap;
 
     let mut args = std::env::args().skip(1);
@@ -28,28 +31,29 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
-    // The chain is rebuilt inside the tap at the device rate; 48 kHz is only used to
-    // size the automatic pre-amp, which does not depend on the rate in practice.
-    let rate = 48_000.0;
-    let tap =
-        SystemTap::start(fx.settings(rate)).context("could not start the system audio tap")?;
+    // The tap builds its chain at the device rate. This rate only feeds the automatic
+    // pre-amp estimate, which samples 20 Hz–20 kHz and barely depends on it.
+    let preamp_rate = 48_000.0;
+    let tap = SystemTap::start(fx.settings(preamp_rate))
+        .context("could not start the system audio tap")?;
     println!("Aurion is processing all system audio: {}", tap.describe());
     println!("{KEYS_HELP}");
 
     // Both the status line and the key handler need the tap.
-    let tap = std::cell::RefCell::new(tap);
-    let mut last = (std::time::Instant::now(), tap.borrow().callbacks());
+    let tap = RefCell::new(tap);
+    let mut last_time = Instant::now();
+    let mut last_cycles = tap.borrow().cycles();
     let result = control_loop(
         &mut fx,
         |fx| {
-            let now = (std::time::Instant::now(), tap.borrow().callbacks());
-            let rate =
-                (now.1 - last.1) as f64 / now.0.duration_since(last.0).as_secs_f64().max(1e-3);
-            last = now;
-            format!("{}  | {rate:.0} cycles/s", fx.status())
+            let (now, cycles) = (Instant::now(), tap.borrow().cycles());
+            let per_second = (cycles - last_cycles) as f64
+                / now.duration_since(last_time).as_secs_f64().max(1e-3);
+            (last_time, last_cycles) = (now, cycles);
+            format!("{}  | {per_second:.0} cycles/s", fx.status())
         },
-        |fx| tap.borrow_mut().set_settings(fx.settings(rate)),
-        |_| Extra::Ignored,
+        |fx| tap.borrow_mut().set_settings(fx.settings(preamp_rate)),
+        |_| {},
     );
     drop(tap);
     println!("Tap stopped; normal audio restored.");

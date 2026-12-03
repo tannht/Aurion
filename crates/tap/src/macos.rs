@@ -28,20 +28,26 @@ use objc2_core_audio::{
     AudioObjectPropertyAddress, AudioObjectPropertyScope, AudioObjectPropertySelector,
     CATapDescription, CATapMuteBehavior, kAudioDevicePropertyDeviceUID,
     kAudioDevicePropertyNominalSampleRate, kAudioDevicePropertyStreamConfiguration,
-    kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDevices,
+    kAudioDevicePropertyStreams, kAudioHardwarePropertyDefaultOutputDevice,
+    kAudioHardwarePropertyDevices, kAudioHardwarePropertyTapList,
     kAudioHardwarePropertyTranslatePIDToProcessObject, kAudioObjectPropertyElementMain,
-    kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeInput, kAudioObjectSystemObject,
+    kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeInput,
+    kAudioObjectPropertyScopeOutput, kAudioObjectSystemObject, kAudioStreamPropertyVirtualFormat,
 };
-use objc2_core_audio_types::{AudioBuffer, AudioBufferList, AudioTimeStamp};
+use objc2_core_audio_types::{
+    AudioBuffer, AudioBufferList, AudioStreamBasicDescription, AudioTimeStamp,
+    kAudioFormatFlagIsFloat, kAudioFormatLinearPCM,
+};
 use objc2_core_foundation::{CFRetained, CFString};
 use objc2_foundation::{NSArray, NSNumber, NSString};
 
-use crate::aggregate::AggregateSpec;
+use crate::aggregate::{AggregateSpec, UID_PREFIX};
 use crate::render::{InputBuffer, OutputBuffer, Renderer};
 
-/// Prefix of every aggregate device UID Aurion creates.
-pub const AGGREGATE_UID_PREFIX: &str = "dev.aurion.tap.";
-const MAX_BUFFERS: usize = 16;
+/// Upper bound on the streams of one aggregate device handled by the IO callback.
+const MAX_BUFFERS: usize = 64;
+/// The tap delivers one stereo pair after the output device's own input channels.
+const TAP_CHANNELS: usize = 2;
 const MAX_FRAMES: usize = 4096;
 
 #[derive(Debug)]
@@ -52,6 +58,17 @@ pub enum TapError {
         status: i32,
     },
     NoOutputDevice,
+    /// Core Audio could not identify Aurion's own process, so it cannot be excluded
+    /// from the tap (it would capture its own output).
+    OwnProcessNotFound,
+    /// The aggregate's input has fewer channels than the stereo tap.
+    MissingTapChannels {
+        found: usize,
+    },
+    /// A stream of the aggregate is not 32-bit float linear PCM.
+    UnsupportedFormat {
+        scope: &'static str,
+    },
 }
 
 impl fmt::Display for TapError {
@@ -70,6 +87,19 @@ impl fmt::Display for TapError {
                 }
             }
             Self::NoOutputDevice => write!(f, "no default output device"),
+            Self::OwnProcessNotFound => write!(
+                f,
+                "could not find Aurion's own audio process to exclude it from the tap"
+            ),
+            Self::MissingTapChannels { found } => {
+                write!(
+                    f,
+                    "the aggregate device has {found} input channels, fewer than the stereo tap"
+                )
+            }
+            Self::UnsupportedFormat { scope } => {
+                write!(f, "{scope} stream is not 32-bit float PCM")
+            }
         }
     }
 }
@@ -160,6 +190,27 @@ fn get_bytes(
     Ok(buf)
 }
 
+/// Size in bytes of a property's current value.
+fn get_size(
+    object: AudioObjectID,
+    selector: AudioObjectPropertySelector,
+    scope: AudioObjectPropertyScope,
+) -> Result<usize> {
+    let addr = address(selector, scope);
+    let mut size = 0u32;
+    // SAFETY: valid pointers for the duration of the call.
+    check("AudioObjectGetPropertyDataSize", unsafe {
+        AudioObjectGetPropertyDataSize(
+            object,
+            NonNull::from(&addr),
+            0,
+            ptr::null(),
+            NonNull::from(&mut size),
+        )
+    })?;
+    Ok(size as usize)
+}
+
 fn get_string(object: AudioObjectID, selector: AudioObjectPropertySelector) -> Result<String> {
     let raw: *const CFString =
         get::<_, ()>(object, selector, kAudioObjectPropertyScopeGlobal, None)?;
@@ -229,15 +280,61 @@ pub fn aurion_aggregate_devices() -> Result<Vec<AudioObjectID>> {
         .filter(|&id| id != 0)
         .filter(|&id| {
             get_string(id, kAudioDevicePropertyDeviceUID)
-                .is_ok_and(|uid| uid.starts_with(AGGREGATE_UID_PREFIX))
+                .is_ok_and(|uid| uid.starts_with(UID_PREFIX))
         })
         .collect())
 }
 
+/// Process taps that exist on the system (visible to this process).
+pub fn process_taps() -> Result<Vec<AudioObjectID>> {
+    let buf = get_bytes(
+        kAudioObjectSystemObject as AudioObjectID,
+        kAudioHardwarePropertyTapList,
+        kAudioObjectPropertyScopeGlobal,
+    )?;
+    let bytes = get_size(
+        kAudioObjectSystemObject as AudioObjectID,
+        kAudioHardwarePropertyTapList,
+        kAudioObjectPropertyScopeGlobal,
+    )?;
+    // SAFETY: the property is an array of AudioObjectIDs (u32) of `bytes` bytes.
+    let ids: &[AudioObjectID] =
+        unsafe { std::slice::from_raw_parts(buf.as_ptr().cast(), bytes / 4) };
+    Ok(ids.to_vec())
+}
+
+/// Ensure every stream of `device` in `scope` carries 32-bit float samples.
+fn require_float_streams(
+    device: AudioObjectID,
+    scope: AudioObjectPropertyScope,
+    label: &'static str,
+) -> Result<()> {
+    let buf = get_bytes(device, kAudioDevicePropertyStreams, scope)?;
+    let bytes = get_size(device, kAudioDevicePropertyStreams, scope)?;
+    // SAFETY: the property is an array of stream object IDs.
+    let streams: &[AudioObjectID] =
+        unsafe { std::slice::from_raw_parts(buf.as_ptr().cast(), bytes / 4) };
+    for &stream in streams {
+        let format: AudioStreamBasicDescription = get::<_, ()>(
+            stream,
+            kAudioStreamPropertyVirtualFormat,
+            kAudioObjectPropertyScopeGlobal,
+            None,
+        )?;
+        let float32 = format.mFormatID == kAudioFormatLinearPCM
+            && format.mFormatFlags & kAudioFormatFlagIsFloat != 0
+            && format.mBitsPerChannel == 32;
+        if !float32 {
+            return Err(TapError::UnsupportedFormat { scope: label });
+        }
+    }
+    Ok(())
+}
+
 /// State shared with the IO callback.
-struct Callback {
+struct CallbackState {
     renderer: Renderer,
-    callbacks: Arc<AtomicU64>,
+    cycles: Arc<AtomicU64>,
 }
 
 unsafe extern "C-unwind" fn io_proc(
@@ -249,9 +346,9 @@ unsafe extern "C-unwind" fn io_proc(
     _output_time: NonNull<AudioTimeStamp>,
     client: *mut c_void,
 ) -> i32 {
-    // SAFETY: `client` is the `Callback` registered in `SystemTap::start`; Core Audio
+    // SAFETY: `client` is the `CallbackState` registered in `SystemTap::start`; Core Audio
     // never runs two IO cycles of one IOProc at once.
-    let cb = unsafe { &mut *(client as *mut Callback) };
+    let cb = unsafe { &mut *(client as *mut CallbackState) };
     // SAFETY: Core Audio hands us valid lists for the duration of the callback.
     let (ins, outs) = unsafe { (buffer_list(input), buffer_list(output)) };
 
@@ -293,7 +390,7 @@ unsafe extern "C-unwind" fn io_proc(
             b.data.fill(0.0);
         }
     }
-    cb.callbacks.fetch_add(1, Ordering::Relaxed);
+    cb.cycles.fetch_add(1, Ordering::Relaxed);
     0
 }
 
@@ -303,13 +400,13 @@ pub struct SystemTap {
     aggregate: AudioObjectID,
     proc_id: AudioDeviceIOProcID,
     running: bool,
-    callback: *mut Callback,
-    callbacks: Arc<AtomicU64>,
+    state: *mut CallbackState,
+    cycles: Arc<AtomicU64>,
     settings: Option<rtrb::Producer<ChainSettings>>,
     info: String,
 }
 
-// SAFETY: the raw callback pointer is only dereferenced by Core Audio's IO thread
+// SAFETY: the raw callback-state pointer is only dereferenced by Core Audio's IO thread
 // while running, and freed in `Drop` after the IOProc has been destroyed.
 unsafe impl Send for SystemTap {}
 
@@ -321,8 +418,8 @@ impl SystemTap {
             aggregate: 0,
             proc_id: None,
             running: false,
-            callback: ptr::null_mut(),
-            callbacks: Arc::new(AtomicU64::new(0)),
+            state: ptr::null_mut(),
+            cycles: Arc::new(AtomicU64::new(0)),
             settings: None,
             info: String::new(),
         };
@@ -334,12 +431,6 @@ impl SystemTap {
     fn build(&mut self, settings: ChainSettings) -> Result<()> {
         let output = default_output_device()?;
         let output_uid = get_string(output, kAudioDevicePropertyDeviceUID)?;
-        let sample_rate: f64 = get::<_, ()>(
-            output,
-            kAudioDevicePropertyNominalSampleRate,
-            kAudioObjectPropertyScopeGlobal,
-            None,
-        )?;
         let pid = std::process::id() as i32;
         let own_process: AudioObjectID = get(
             kAudioObjectSystemObject as AudioObjectID,
@@ -349,12 +440,10 @@ impl SystemTap {
         )?;
 
         // 1. The tap: all processes except ours, muted at the source while tapped.
-        let excluded = if own_process == 0 {
-            vec![]
-        } else {
-            vec![NSNumber::new_u32(own_process)]
-        };
-        let excluded = NSArray::from_retained_slice(&excluded);
+        if own_process == 0 {
+            return Err(TapError::OwnProcessNotFound);
+        }
+        let excluded = NSArray::from_retained_slice(&[NSNumber::new_u32(own_process)]);
         // SAFETY: plain Objective-C object construction and property setters.
         let tap_uid = unsafe {
             let desc = CATapDescription::initStereoGlobalTapButExcludeProcesses(
@@ -379,26 +468,42 @@ impl SystemTap {
             AudioHardwareCreateAggregateDevice(dict.as_opaque(), NonNull::from(&mut self.aggregate))
         })?;
 
-        // 3. The renderer, fed through a lock-free settings queue.
-        let input_offset = input_channels(output).unwrap_or(0);
+        // 3. The renderer, fed through a lock-free settings queue. Layout, rate and
+        //    sample format are read from the aggregate itself, which is what the IO
+        //    callback actually sees.
+        require_float_streams(self.aggregate, kAudioObjectPropertyScopeInput, "input")?;
+        require_float_streams(self.aggregate, kAudioObjectPropertyScopeOutput, "output")?;
+        let aggregate_inputs = input_channels(self.aggregate)?;
+        if aggregate_inputs < TAP_CHANNELS {
+            return Err(TapError::MissingTapChannels {
+                found: aggregate_inputs,
+            });
+        }
+        let input_offset = aggregate_inputs - TAP_CHANNELS;
+        let sample_rate: f64 = get::<_, ()>(
+            self.aggregate,
+            kAudioDevicePropertyNominalSampleRate,
+            kAudioObjectPropertyScopeGlobal,
+            None,
+        )?;
         let sr = sample_rate as f32;
         let (mut renderer, mut tx) =
             Renderer::new(Chain::new(sr, &HrirSet::spherical_head(sr)), MAX_FRAMES);
         renderer.set_input_offset(input_offset);
         let _ = tx.push(settings);
         self.settings = Some(tx);
-        self.callback = Box::into_raw(Box::new(Callback {
+        self.state = Box::into_raw(Box::new(CallbackState {
             renderer,
-            callbacks: Arc::clone(&self.callbacks),
+            cycles: Arc::clone(&self.cycles),
         }));
 
         // 4. The IO callback.
-        // SAFETY: `callback` stays alive until after the IOProc is destroyed in Drop.
+        // SAFETY: `state` stays alive until after the IOProc is destroyed in Drop.
         check("AudioDeviceCreateIOProcID", unsafe {
             AudioDeviceCreateIOProcID(
                 self.aggregate,
                 Some(io_proc),
-                self.callback.cast(),
+                self.state.cast(),
                 NonNull::from(&mut self.proc_id),
             )
         })?;
@@ -428,8 +533,8 @@ impl SystemTap {
     }
 
     /// Number of IO cycles processed so far.
-    pub fn callbacks(&self) -> u64 {
-        self.callbacks.load(Ordering::Relaxed)
+    pub fn cycles(&self) -> u64 {
+        self.cycles.load(Ordering::Relaxed)
     }
 
     /// Human-readable summary of the devices involved.
@@ -454,8 +559,8 @@ impl Drop for SystemTap {
             if self.tap != 0 {
                 AudioHardwareDestroyProcessTap(self.tap);
             }
-            if !self.callback.is_null() {
-                drop(Box::from_raw(self.callback));
+            if !self.state.is_null() {
+                drop(Box::from_raw(self.state));
             }
         }
     }
