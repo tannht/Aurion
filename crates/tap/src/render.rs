@@ -1,0 +1,119 @@
+//! The realtime part of the tap: runs inside the Core Audio IO callback, pulls the
+//! captured audio out of the input buffers, runs it through the DSP chain and
+//! writes it to the output device's buffers. Never allocates after construction.
+
+use aurion_dsp::{Chain, ChainSettings, StereoProcessor};
+
+/// One Core Audio `AudioBuffer` of input: `channels` interleaved `f32` channels.
+pub struct InputBuffer<'a> {
+    pub data: &'a [f32],
+    pub channels: usize,
+}
+
+/// One Core Audio `AudioBuffer` of output: `channels` interleaved `f32` channels.
+pub struct OutputBuffer<'a> {
+    pub data: &'a mut [f32],
+    pub channels: usize,
+}
+
+pub struct Renderer {
+    chain: Chain,
+    settings: rtrb::Consumer<ChainSettings>,
+    left: Vec<f32>,
+    right: Vec<f32>,
+    input_offset: usize,
+}
+
+impl Renderer {
+    /// `max_frames` sizes the scratch buffers; longer callbacks are processed in chunks.
+    /// Settings pushed into the returned producer are applied at the next callback.
+    pub fn new(chain: Chain, max_frames: usize) -> (Self, rtrb::Producer<ChainSettings>) {
+        let (tx, rx) = rtrb::RingBuffer::new(64);
+        let renderer = Self {
+            chain,
+            settings: rx,
+            left: vec![0.0; max_frames],
+            right: vec![0.0; max_frames],
+            input_offset: 0,
+        };
+        (renderer, tx)
+    }
+
+    /// Number of input channels that precede the captured stereo pair (for example the
+    /// output device's own microphone inside an aggregate device).
+    pub fn set_input_offset(&mut self, channels: usize) {
+        self.input_offset = channels;
+    }
+
+    pub fn render(&mut self, input: &[InputBuffer], output: &mut [OutputBuffer]) {
+        while let Ok(settings) = self.settings.pop() {
+            self.chain.apply(&settings);
+        }
+        let Some(first) = output.first() else { return };
+        let frames = first.data.len() / first.channels.max(1);
+        let in_left = locate(input.iter().map(|b| b.channels), self.input_offset);
+        // A mono source feeds both sides.
+        let in_right = locate(input.iter().map(|b| b.channels), self.input_offset + 1).or(in_left);
+        let out_left = locate(output.iter().map(|b| b.channels), 0);
+        let out_right = locate(output.iter().map(|b| b.channels), 1);
+        for b in output.iter_mut() {
+            b.data.fill(0.0);
+        }
+
+        let chunk = self.left.len();
+        let mut start = 0;
+        while start < frames {
+            let n = chunk.min(frames - start);
+            for i in 0..n {
+                let f = start + i;
+                self.left[i] = read(input, in_left, f);
+                self.right[i] = read(input, in_right, f);
+            }
+            self.chain
+                .process(&mut self.left[..n], &mut self.right[..n]);
+            for i in 0..n {
+                let f = start + i;
+                if out_right.is_some() {
+                    write(output, out_left, f, self.left[i]);
+                    write(output, out_right, f, self.right[i]);
+                } else {
+                    // Mono device: fold both sides down.
+                    write(output, out_left, f, 0.5 * (self.left[i] + self.right[i]));
+                }
+            }
+            start += n;
+        }
+    }
+}
+
+/// Where logical channel `channel` lives: `(buffer index, channel within the buffer)`.
+fn locate(
+    channels_per_buffer: impl Iterator<Item = usize>,
+    channel: usize,
+) -> Option<(usize, usize)> {
+    let mut first = 0;
+    for (b, n) in channels_per_buffer.enumerate() {
+        if channel < first + n {
+            return Some((b, channel - first));
+        }
+        first += n;
+    }
+    None
+}
+
+#[inline]
+fn read(buffers: &[InputBuffer], at: Option<(usize, usize)>, frame: usize) -> f32 {
+    at.and_then(|(b, c)| buffers[b].data.get(frame * buffers[b].channels + c))
+        .copied()
+        .unwrap_or(0.0)
+}
+
+#[inline]
+fn write(buffers: &mut [OutputBuffer], at: Option<(usize, usize)>, frame: usize, value: f32) {
+    if let Some((b, c)) = at {
+        let stride = buffers[b].channels;
+        if let Some(s) = buffers[b].data.get_mut(frame * stride + c) {
+            *s = value;
+        }
+    }
+}
