@@ -433,7 +433,9 @@ fn build_tray(app: &AppHandle, enabled: bool) -> tauri::Result<CheckMenuItem<Wry
     Ok(toggle)
 }
 
-fn main() {
+/// Load the settings and start processing. Runs after the single-instance check,
+/// so a second launch exits before it touches the system audio.
+fn start() -> AppState {
     let store = Store::default_location().ok();
     let mut settings = store
         .as_ref()
@@ -471,7 +473,7 @@ fn main() {
         watchers
     };
 
-    let state = AppState {
+    AppState {
         engine: Mutex::new(engine),
         store,
         autoeq: Mutex::new(None),
@@ -479,9 +481,15 @@ fn main() {
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         _watchers: Mutex::new(watchers),
         apps,
-    };
+    }
+}
 
+fn main() {
     tauri::Builder::default()
+        // First, so a second launch only brings up the running one's window.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_window(app)
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
@@ -496,7 +504,6 @@ fn main() {
                 })
                 .build(),
         )
-        .manage(state)
         .invoke_handler(tauri::generate_handler![
             get_state,
             poll_status,
@@ -511,11 +518,13 @@ fn main() {
             set_hrir,
             list_apps,
         ])
-        .setup(move |app| {
+        .setup(|app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
-            let toggle = build_tray(app.handle(), settings.enabled)?;
+            app.manage(start());
+            let enabled = app.state::<AppState>().settings().enabled;
+            let toggle = build_tray(app.handle(), enabled)?;
             *app.state::<AppState>()
                 .toggle_item
                 .lock()
@@ -538,10 +547,19 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building Aurion")
         .run(|app, event| {
+            // Opening Aurion again (Finder, Launchpad, Spotlight) while it runs.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                show_window(app);
+                return;
+            }
             if let tauri::RunEvent::Exit = event {
                 // Remember the settings, then release the system audio before the
                 // process ends (managed state is not guaranteed to be dropped).
-                let state = app.state::<AppState>();
+                // A second launch exits before the state exists.
+                let Some(state) = app.try_state::<AppState>() else {
+                    return;
+                };
                 if let Some(store) = &state.store {
                     let _ = store.save_state(&state.settings());
                 }
