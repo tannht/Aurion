@@ -396,3 +396,33 @@ details p { padding: 0 24px 22px; color: var(--text-2); }
   .lang { margin-left: auto; font-size: 13px; padding: 6px 26px 6px 10px; background-position: right 7px center; }
   .nav .lang + .btn-sm { margin-left: 0; }
 }
+
+/* ---- install on macOS --------------------------------------------------------- */
+.install { padding: 40px 0 120px; }
+.steps { list-style: none; margin: 0 auto; padding: 0; display: grid; gap: 14px; max-width: 980px; }
+.step { position: relative; padding: 26px 28px 26px 84px; border-radius: var(--radius); background: var(--glass); border: 1px solid var(--line); }
+.shot-step { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto 1fr; column-gap: 32px; align-items: start; }
+.shot-step > img { grid-column: 2; grid-row: 1 / span 2; }
+.step .num {
+  position: absolute; left: 28px; top: 24px; width: 36px; height: 36px; border-radius: 50%;
+  display: grid; place-items: center; font: 800 16px/1 Manrope, Inter, sans-serif; color: #fff;
+  background: linear-gradient(135deg, #7b5cff, #1f6ee6); box-shadow: 0 6px 20px -6px rgba(123, 92, 255, 0.7);
+}
+.step h3 { font-size: 19px; margin: 6px 0; }
+.step p { color: var(--text-2); }
+.step b { color: var(--text); font-weight: 600; }
+.step img { display: block; max-width: 100%; height: auto; border-radius: 14px; border: 1px solid var(--line); box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.7); }
+.step img[src$="mac-open-anyway.jpg"] { width: 440px; }
+.step img[src$="mac-not-opened.png"] { width: 210px; border: 0; border-radius: 22px; }
+.alt-ways { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 14px; margin: 14px auto 0; max-width: 980px; align-items: start; }
+.alt { padding: 28px; border-radius: var(--radius); background: var(--glass); border: 1px solid var(--line); }
+.alt h3 { font-size: 19px; margin-bottom: 6px; }
+.alt pre code { white-space: pre; }
+.alt p { color: var(--text-2); }
+.alt b { color: var(--text); font-weight: 600; }
+.alt.warn { border-color: rgba(255, 170, 80, 0.35); background: linear-gradient(180deg, rgba(255, 150, 60, 0.08), transparent 60%), var(--glass); }
+.alt pre { margin: 16px 0; padding: 14px 16px; border-radius: 12px; background: rgba(8, 6, 18, 0.7); border: 1px solid var(--line); overflow-x: auto; }
+.alt code { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: #d9d2ff; }
+.alt p code { white-space: nowrap; padding: 2px 6px; border-radius: 6px; background: rgba(8, 6, 18, 0.6); }
+@media (max-width: 860px) { .alt-ways, .shot-step { grid-template-columns: minmax(0, 1fr); } .shot-step > img { grid-column: 1; grid-row: auto; margin-top: 18px; } }
+@media (max-width: 640px) { .alt pre code { white-space: pre-wrap; word-break: break-all; } .step { padding: 24px 22px 24px 70px; } .step .num { left: 20px; top: 22px; } .install { padding-bottom: 80px; } }

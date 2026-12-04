@@ -151,7 +151,7 @@
      "name": "macOS says Aurion can't be opened.",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "Aurion is not notarized by Apple yet. Right-click Aurion.app and choose Open, or go to System Settings → Privacy & Security and click Open Anyway. You only need to do this once."
+      "text": "Aurion is not notarized by Apple yet. Open it once and click Done, then go to System Settings → Privacy & Security and click Open Anyway. You only do this once. Or run xattr -dr com.apple.quarantine /Applications/Aurion.app in Terminal."
      }
     },
     {
@@ -443,7 +443,55 @@
               <svg class="go"><use href="#i-download"/></svg>
             </a>
           </div>
-          <p data-i18n class="meta">Version 0.2.0 · <a href="https://github.com/tannht/Aurion/releases">All releases</a> · <a href="https://vb-audio.com/Cable/">Get VB-CABLE</a></p>
+          <p data-i18n class="meta">Version 0.2.0 · <a href="#install">Installing on macOS</a> · <a href="https://github.com/tannht/Aurion/releases">All releases</a> · <a href="https://vb-audio.com/Cable/">Get VB-CABLE</a></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Install on macOS ---------------------------------------------------------->
+    <section class="install" id="install">
+      <div class="wrap">
+        <header class="section-head">
+          <p data-i18n class="eyebrow">Install on macOS</p>
+          <h2 data-i18n>Opening Aurion <span class="grad">the first time</span></h2>
+          <p data-i18n class="lead">Aurion isn't notarized by Apple yet, so macOS blocks it on first launch. Four steps, and you only do them once.</p>
+        </header>
+        <ol class="steps">
+          <li class="step">
+            <span class="num">1</span>
+            <h3 data-i18n>Drag Aurion to Applications</h3>
+            <p data-i18n>Open the downloaded .dmg and drag Aurion into the Applications folder.</p>
+          </li>
+          <li class="step shot-step">
+            <span class="num">2</span>
+            <h3 data-i18n>Open it, then click Done</h3>
+            <p data-i18n>macOS says <b>"Aurion.app" Not Opened</b>. Click <b>Done</b>, not Move to Bin.</p>
+            <img data-i18n-attr="alt" src="assets/mac-not-opened.png" alt="The macOS dialog &quot;Aurion.app Not Opened&quot; with the Done and Move to Bin buttons" loading="lazy" width="520" height="518">
+          </li>
+          <li class="step shot-step">
+            <span class="num">3</span>
+            <h3 data-i18n>Click Open Anyway</h3>
+            <p data-i18n>Open <b>System Settings → Privacy &amp; Security</b>, scroll down to Security and click <b>Open Anyway</b>. Confirm with your password or Touch ID, then click Open Anyway once more.</p>
+            <img data-i18n-attr="alt" src="assets/mac-open-anyway.jpg" alt="Privacy &amp; Security in System Settings, with the Open Anyway button next to &quot;Aurion.app was blocked&quot;" loading="lazy" width="952" height="368">
+          </li>
+          <li class="step">
+            <span class="num">4</span>
+            <h3 data-i18n>Allow System Audio Recording</h3>
+            <p data-i18n>When Aurion asks, allow it to record system audio so it can process your sound. The audio never leaves your Mac.</p>
+          </li>
+        </ol>
+        <div class="alt-ways">
+          <div class="alt">
+            <h3 data-i18n>Faster: one Terminal command</h3>
+            <p data-i18n>Instead of steps 2 and 3, remove the download flag from Aurion and it opens straight away.</p>
+            <pre><code>xattr -dr com.apple.quarantine /Applications/Aurion.app</code></pre>
+          </div>
+          <div class="alt warn">
+            <h3 data-i18n>Last resort: turn Gatekeeper off</h3>
+            <p data-i18n>This lets every unsigned app open, not just Aurion. Use it only if nothing above works, and turn it back on afterwards.</p>
+            <pre><code>sudo spctl --master-disable</code></pre>
+            <p data-i18n>On macOS 15 and later, then set <b>Allow applications from</b> to <b>Anywhere</b> in Privacy &amp; Security. To turn Gatekeeper back on: <code>sudo spctl --master-enable</code></p>
+          </div>
         </div>
       </div>
     </section>
@@ -457,7 +505,7 @@
         </header>
         <details>
           <summary data-i18n>macOS says Aurion can't be opened.</summary>
-          <p data-i18n>Aurion is not notarized by Apple yet. Right-click Aurion.app and choose Open, or go to System Settings → Privacy &amp; Security and click Open Anyway. You only need to do this once.</p>
+          <p data-i18n>Aurion is not notarized by Apple yet. Open it once and click Done, then go to System Settings → Privacy &amp; Security and click Open Anyway. You only do this once. See <a href="#install">Install on macOS</a> for screenshots and a one-line Terminal alternative.</p>
         </details>
         <details>
           <summary data-i18n>Why does Aurion ask to record system audio?</summary>

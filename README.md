@@ -11,6 +11,43 @@ night mode and volume boost, applied to everything your computer plays.
 | macOS | Core Audio process tap (no driver) | macOS 14.2+, "System Audio Recording" permission |
 | Windows | [VB-CABLE](https://vb-audio.com/Cable/) virtual cable + WASAPI | VB-CABLE installed, "CABLE Input" as the default playback device |
 
+### Installing on macOS
+
+Aurion is not notarized by Apple yet, so the first time you open it macOS blocks it.
+This only has to be done once.
+
+1. Open the `.dmg` and drag **Aurion** into **Applications**.
+2. Open Aurion. macOS says it was not opened: click **Done** (not *Move to Bin*).
+
+   <img src="site/assets/mac-not-opened.png" alt="&quot;Aurion.app&quot; Not Opened dialog" width="260">
+
+3. Open **System Settings → Privacy & Security**, scroll down to **Security** and
+   click **Open Anyway** next to *"Aurion.app" was blocked*. Confirm with your
+   password or Touch ID, then click **Open Anyway** once more.
+
+   <img src="site/assets/mac-open-anyway.jpg" alt="Open Anyway in Privacy &amp; Security" width="476">
+
+4. Allow **System Audio Recording** when Aurion asks, so it can process your sound.
+
+On macOS 15 and later, right-click → Open no longer skips this check; use step 3.
+
+**Faster, from Terminal:** remove the download flag from the app instead of steps 2–3:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Aurion.app
+```
+
+**Turning Gatekeeper off (not recommended):** this lets every unsigned app open, not
+just Aurion. Use it only if the steps above do not work, and turn it back on afterwards.
+
+```sh
+sudo spctl --master-disable
+```
+
+On macOS 15 and later, then open **System Settings → Privacy & Security** and set
+**Allow applications from** to **Anywhere** (the option only appears after the command).
+To turn Gatekeeper back on: `sudo spctl --master-enable`.
+
 ### Windows setup
 
 1. Install VB-CABLE and restart.
