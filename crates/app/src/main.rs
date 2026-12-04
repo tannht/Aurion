@@ -27,7 +27,7 @@ const SETTINGS_EVENT: &str = "settings-changed";
 type AppVolumes = aurion_tap::apps::AppVolumeControl;
 /// Per-app volume is macOS-only; elsewhere this placeholder keeps the code paths shared.
 #[cfg(not(target_os = "macos"))]
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct AppVolumes;
 
 #[cfg(target_os = "macos")]
@@ -66,6 +66,7 @@ struct AppState {
     toggle_item: Mutex<Option<CheckMenuItem<Wry>>>,
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     _watchers: Mutex<Vec<aurion_tap::DefaultOutputWatcher>>,
+    #[cfg(target_os = "macos")]
     apps: AppVolumes,
 }
 
@@ -443,7 +444,10 @@ fn start() -> AppState {
         .unwrap_or_default();
     // Launching Aurion means "process my audio".
     settings.enabled = true;
+    #[cfg(target_os = "macos")]
     let apps = AppVolumes::default();
+    #[cfg(not(target_os = "macos"))]
+    let apps = AppVolumes;
     #[cfg(target_os = "macos")]
     apps.set(settings.sanitized().apps.adjusted());
     let engine = Engine::start(backend_factory(&apps), settings.clone());
@@ -480,6 +484,7 @@ fn start() -> AppState {
         toggle_item: Mutex::new(None),
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         _watchers: Mutex::new(watchers),
+        #[cfg(target_os = "macos")]
         apps,
     }
 }
