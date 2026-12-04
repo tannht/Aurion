@@ -182,18 +182,19 @@ impl AppVolumeControl {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Set the volumes of the apps below full volume. Returns `true` when the set
-    /// of such apps changed, so the capture must be rebuilt; otherwise the new
-    /// volumes take effect immediately.
+    /// Set the volumes of the apps below full volume. Returns `true` when an app
+    /// the capture has no tap for was turned down, so it must be rebuilt;
+    /// otherwise the new volumes take effect immediately.
     pub fn set(&self, wanted: BTreeMap<String, f32>) -> bool {
         let mut inner = self.lock();
+        // shortcut: an app back at full volume keeps its tap (at gain 1) until the
+        // next rebuild, so dragging a slider across 100% never restarts the capture.
         for app in &inner.live {
-            if let Some(v) = wanted.get(&app.id) {
-                app.gain
-                    .store(v.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
-            }
+            let v = wanted.get(&app.id).copied().unwrap_or(1.0);
+            app.gain
+                .store(v.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
         }
-        let changed = !wanted.keys().eq(inner.planned.iter());
+        let changed = wanted.keys().any(|id| !inner.planned.contains(id));
         inner.wanted = wanted;
         changed
     }
@@ -282,7 +283,11 @@ mod tests {
         assert!(c.set(w.clone()), "new app");
         let _ = c.plan(); // the capture is rebuilt for it
         w.insert("com.apple.Music".into(), 0.2);
-        assert!(!c.set(w), "only the volume moved");
-        assert!(c.set(BTreeMap::new()), "app back to full volume");
+        assert!(!c.set(w.clone()), "only the volume moved");
+        assert!(!c.set(BTreeMap::new()), "back to full volume keeps the tap");
+        w.insert("com.apple.Music".into(), 0.9);
+        assert!(!c.set(w.clone()), "turned down again: still tapped");
+        w.insert("com.google.Chrome".into(), 0.5);
+        assert!(c.set(w), "another app");
     }
 }

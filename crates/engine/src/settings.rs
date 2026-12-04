@@ -410,17 +410,12 @@ impl Settings {
         c
     }
 
-    /// Settings from `preset`, keeping what belongs to the listener's own gear
-    /// (headphone correction and HRIR file) from `self`.
+    /// `self` with the EQ of `preset`. A preset is an EQ curve: the effects,
+    /// boost and headphone correction stay as the listener set them.
     pub fn with_preset(&self, preset: &Settings) -> Settings {
         Settings {
-            correction: self.correction.clone(),
-            apps: self.apps.clone(),
-            surround: SurroundSettings {
-                hrir: self.surround.hrir.clone(),
-                ..preset.surround.clone()
-            },
-            ..preset.clone()
+            eq: preset.eq.clone(),
+            ..self.clone()
         }
     }
 
@@ -649,11 +644,20 @@ mod tests {
         };
         let mine = mine.sanitized();
         assert_eq!(mine.correction.profile.as_ref().unwrap().filters.len(), 1);
+        let mut mine = mine;
+        mine.bass.enabled = true;
         let mut preset = Settings::default();
         preset.surround.enabled = true;
         preset.night_mode = true;
+        preset.eq.enabled = true;
+        preset.eq.gains_db[0] = 4.0;
         let applied = mine.with_preset(&preset);
-        assert!(applied.night_mode && applied.surround.enabled);
+        assert_eq!(applied.eq, preset.eq, "the preset's EQ is applied");
+        assert!(
+            !applied.night_mode && !applied.surround.enabled,
+            "effects untouched"
+        );
+        assert!(applied.bass.enabled);
         assert_eq!(applied.correction, mine.correction);
         assert_eq!(applied.surround.hrir, mine.surround.hrir);
     }

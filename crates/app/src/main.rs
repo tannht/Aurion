@@ -6,6 +6,11 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod radio;
+mod track;
+mod update;
+
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 use aurion_autoeq::Entry;
@@ -64,6 +69,14 @@ struct AppState {
     autoeq: Mutex<Option<(AutoEq, Vec<Entry>)>>,
     /// Menu-bar "Aurion On" item, kept in sync with the settings.
     toggle_item: Mutex<Option<CheckMenuItem<Wry>>>,
+    /// A newer release, once a check found one.
+    update: Mutex<Option<update::Update>>,
+    /// Menu-bar "Check for Updates…" item; names the new version when there is one.
+    update_item: Mutex<Option<MenuItem<Wry>>>,
+    /// The other menu-bar texts: Presets submenu, Open, Quit.
+    menu_items: Mutex<Option<MenuTexts>>,
+    /// Menu-bar and dialog strings in the UI's language: English text -> translation.
+    labels: Mutex<HashMap<String, String>>,
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     _watchers: Mutex<Vec<aurion_tap::DefaultOutputWatcher>>,
     #[cfg(target_os = "macos")]
@@ -71,6 +84,35 @@ struct AppState {
 }
 
 impl AppState {
+    /// `en` in the UI's language (English when the UI sent no translation).
+    fn tr(&self, en: &str) -> String {
+        let labels = self.labels.lock().expect("labels lock");
+        labels
+            .get(en)
+            .filter(|s| !s.is_empty())
+            .cloned()
+            .unwrap_or_else(|| en.to_string())
+    }
+
+    /// Put the current language's texts on the menu-bar items.
+    fn relabel_menu(&self) {
+        if let Some(item) = self.toggle_item.lock().expect("menu lock").as_ref() {
+            let _ = item.set_text(self.tr("Aurion On"));
+        }
+        if let Some(item) = self.update_item.lock().expect("menu lock").as_ref() {
+            let text = match self.update.lock().expect("update lock").as_ref() {
+                Some(u) => self.tr("Update Available: {v}…").replace("{v}", &u.version),
+                None => self.tr("Check for Updates…"),
+            };
+            let _ = item.set_text(text);
+        }
+        if let Some((presets, open, quit)) = self.menu_items.lock().expect("menu lock").as_ref() {
+            let _ = presets.set_text(self.tr("Presets"));
+            let _ = open.set_text(self.tr("Open Aurion…"));
+            let _ = quit.set_text(self.tr("Quit Aurion"));
+        }
+    }
+
     fn settings(&self) -> Settings {
         self.engine.lock().expect("engine lock").settings().clone()
     }
@@ -166,6 +208,7 @@ struct UiStatus {
     device: String,
     error: Option<String>,
     warning: Option<String>,
+    update: Option<update::Update>,
     /// Peak levels since the last poll, in dBFS (None when silent).
     input_db: Option<f32>,
     output_db: Option<f32>,
@@ -184,6 +227,8 @@ struct UiState {
     shortcut: &'static str,
     /// Per-app volume works on this platform.
     apps_supported: bool,
+    /// Aurion has a Dock icon (macOS); `None` where there is no Dock.
+    in_dock: Option<bool>,
 }
 
 fn db(peak: f32) -> Option<f32> {
@@ -210,7 +255,47 @@ fn get_state(state: State<AppState>) -> UiState {
             .collect(),
         shortcut: TOGGLE_SHORTCUT,
         apps_supported: cfg!(target_os = "macos"),
+        in_dock: cfg!(target_os = "macos").then(|| !dock_hidden_marker().exists()),
     }
+}
+
+/// Present when the listener chose a menu-bar-only Aurion (no Dock icon).
+fn dock_hidden_marker() -> std::path::PathBuf {
+    Store::default_location()
+        .map(|s| s.root().join("hide-dock"))
+        .unwrap_or_else(|_| std::env::temp_dir().join("aurion-hide-dock"))
+}
+
+/// Show or hide Aurion's Dock icon (a Dock icon can be kept in the Dock).
+#[tauri::command]
+fn set_in_dock(app: AppHandle, visible: bool) -> Result<(), String> {
+    let marker = dock_hidden_marker();
+    let saved = if visible {
+        std::fs::remove_file(&marker).or_else(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => Ok(()),
+            _ => Err(e),
+        })
+    } else {
+        marker
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(&marker, b""))
+    };
+    saved.map_err(|e| e.to_string())?;
+    #[cfg(target_os = "macos")]
+    {
+        app.set_activation_policy(if visible {
+            tauri::ActivationPolicy::Regular
+        } else {
+            tauri::ActivationPolicy::Accessory
+        })
+        .map_err(|e| e.to_string())?;
+        // Changing the policy can send the window behind other apps.
+        show_window(&app);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+    Ok(())
 }
 
 #[tauri::command]
@@ -227,6 +312,7 @@ fn poll_status(state: State<AppState>) -> UiStatus {
         device: status.device,
         error: status.error,
         warning: status.warning,
+        update: state.update.lock().expect("update lock").clone(),
         input_db: db(input),
         output_db: db(output),
     }
@@ -359,6 +445,125 @@ async fn set_hrir(app: AppHandle, path: Option<String>) -> Result<Settings, Stri
     .map_err(|e| e.to_string())?
 }
 
+/// The UI's translations of the menu-bar and dialog strings (English -> text).
+#[tauri::command]
+fn set_labels(state: State<AppState>, labels: HashMap<String, String>) {
+    *state.labels.lock().expect("labels lock") = labels;
+    state.relabel_menu();
+}
+
+#[tauri::command]
+fn open_update(state: State<AppState>) {
+    if let Some(u) = state.update.lock().expect("update lock").as_ref() {
+        update::open(&u.url);
+    }
+}
+
+/// Look for a newer release; `manual` reports the outcome even when there is none.
+fn check_for_update(app: &AppHandle, manual: bool) {
+    let found = update::check();
+    let state = app.state::<AppState>();
+    match &found {
+        Ok(Some(u)) => {
+            if let Some(item) = state.update_item.lock().expect("menu lock").as_ref() {
+                let _ = item.set_text(
+                    state
+                        .tr("Update Available: {v}…")
+                        .replace("{v}", &u.version),
+                );
+            }
+            *state.update.lock().expect("update lock") = Some(u.clone());
+        }
+        Ok(None) => {}
+        Err(e) => eprintln!("update check failed: {e}"),
+    }
+    if manual {
+        use tauri_plugin_dialog::DialogExt;
+        match found {
+            Ok(Some(u)) => update::open(&u.url),
+            Ok(None) => {
+                app.dialog()
+                    .message(
+                        state
+                            .tr("Aurion {v} is the latest version.")
+                            .replace("{v}", env!("CARGO_PKG_VERSION")),
+                    )
+                    .title(state.tr("Aurion is up to date"))
+                    .show(|_| {});
+            }
+            Err(e) => {
+                app.dialog()
+                    .message(
+                        state
+                            .tr("Could not check for updates: {e}")
+                            .replace("{e}", &e),
+                    )
+                    .title("Aurion")
+                    .show(|_| {});
+            }
+        }
+    }
+}
+
+/// File extensions the player offers (what the system WebView can decode).
+const AUDIO_EXTENSIONS: [&str; 13] = [
+    "mp3", "m4a", "aac", "wav", "aif", "aiff", "flac", "caf", "mp4", "ogg", "oga", "opus", "webm",
+];
+
+fn is_audio(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| AUDIO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+/// The audio files among `paths`, folders searched (in name order, hidden
+/// entries skipped, at most 8 levels deep).
+fn collect_audio(path: &std::path::Path, depth: u32, out: &mut Vec<std::path::PathBuf>) {
+    if path.is_dir() {
+        if depth > 8 {
+            return;
+        }
+        let mut entries: Vec<_> = std::fs::read_dir(path)
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| {
+                !p.file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+            })
+            .collect();
+        entries.sort();
+        for entry in entries {
+            collect_audio(&entry, depth + 1, out);
+        }
+    } else if is_audio(path) {
+        out.push(path.to_path_buf());
+    }
+}
+
+#[tauri::command]
+async fn search_radio(query: String) -> Result<Vec<radio::Station>, String> {
+    tauri::async_runtime::spawn_blocking(move || radio::search(&query))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn track_info(path: std::path::PathBuf) -> Result<track::TrackInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || track::read(&path))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn audio_files(paths: Vec<std::path::PathBuf>) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    for path in paths {
+        collect_audio(&path, 0, &mut out);
+    }
+    out
+}
+
 fn show_window(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
@@ -376,7 +581,19 @@ fn update_from_outside(app: &AppHandle, change: impl FnOnce(&mut Settings)) {
     let _ = app.emit(SETTINGS_EVENT, applied);
 }
 
-fn build_tray(app: &AppHandle, enabled: bool) -> tauri::Result<CheckMenuItem<Wry>> {
+/// Presets submenu, Open and Quit items.
+type MenuTexts = (Submenu<Wry>, MenuItem<Wry>, MenuItem<Wry>);
+
+/// The menu-bar items whose text changes: toggle, update check, Presets, Open, Quit.
+type TrayItems = (
+    CheckMenuItem<Wry>,
+    MenuItem<Wry>,
+    Submenu<Wry>,
+    MenuItem<Wry>,
+    MenuItem<Wry>,
+);
+
+fn build_tray(app: &AppHandle, enabled: bool) -> tauri::Result<TrayItems> {
     let toggle = CheckMenuItem::with_id(app, "toggle", "Aurion On", true, enabled, None::<&str>)?;
     let state = app.state::<AppState>();
     let preset_items = presets(&state)
@@ -397,6 +614,7 @@ fn build_tray(app: &AppHandle, enabled: bool) -> tauri::Result<CheckMenuItem<Wry
         .collect();
     let presets_menu = Submenu::with_items(app, "Presets", true, &preset_refs)?;
     let open = MenuItem::with_id(app, "open", "Open Aurion…", true, None::<&str>)?;
+    let check = MenuItem::with_id(app, "update", "Check for Updates…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Aurion", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
@@ -406,6 +624,7 @@ fn build_tray(app: &AppHandle, enabled: bool) -> tauri::Result<CheckMenuItem<Wry
             &presets_menu,
             &PredefinedMenuItem::separator(app)?,
             &open,
+            &check,
             &quit,
         ],
     )?;
@@ -420,6 +639,21 @@ fn build_tray(app: &AppHandle, enabled: bool) -> tauri::Result<CheckMenuItem<Wry
         .on_menu_event(|app, event| match event.id.as_ref() {
             "toggle" => update_from_outside(app, |s| s.enabled = !s.enabled),
             "open" => show_window(app),
+            "update" => {
+                let known = app
+                    .state::<AppState>()
+                    .update
+                    .lock()
+                    .expect("update lock")
+                    .clone();
+                match known {
+                    Some(u) => update::open(&u.url),
+                    None => {
+                        let app = app.clone();
+                        std::thread::spawn(move || check_for_update(&app, true));
+                    }
+                }
+            }
             "quit" => app.exit(0),
             id => {
                 if let Some(name) = id.strip_prefix("preset:") {
@@ -431,7 +665,7 @@ fn build_tray(app: &AppHandle, enabled: bool) -> tauri::Result<CheckMenuItem<Wry
             }
         })
         .build(app)?;
-    Ok(toggle)
+    Ok((toggle, check, presets_menu, open, quit))
 }
 
 /// Load the settings and start processing. Runs after the single-instance check,
@@ -482,6 +716,10 @@ fn start() -> AppState {
         store,
         autoeq: Mutex::new(None),
         toggle_item: Mutex::new(None),
+        update: Mutex::new(None),
+        update_item: Mutex::new(None),
+        menu_items: Mutex::new(None),
+        labels: Mutex::new(HashMap::new()),
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         _watchers: Mutex::new(watchers),
         #[cfg(target_os = "macos")]
@@ -512,6 +750,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_state,
             poll_status,
+            set_labels,
             set_settings,
             restart_engine,
             apply_preset,
@@ -522,18 +761,36 @@ fn main() {
             clear_headphones,
             set_hrir,
             list_apps,
+            open_update,
+            audio_files,
+            search_radio,
+            track_info,
+            set_in_dock,
         ])
         .setup(|app| {
+            // A Dock icon unless the listener chose menu bar only.
             #[cfg(target_os = "macos")]
-            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            app.set_activation_policy(if dock_hidden_marker().exists() {
+                tauri::ActivationPolicy::Accessory
+            } else {
+                tauri::ActivationPolicy::Regular
+            });
 
             app.manage(start());
             let enabled = app.state::<AppState>().settings().enabled;
-            let toggle = build_tray(app.handle(), enabled)?;
-            *app.state::<AppState>()
-                .toggle_item
-                .lock()
-                .expect("menu lock") = Some(toggle);
+            let (toggle, check, presets, open, quit) = build_tray(app.handle(), enabled)?;
+            let state = app.state::<AppState>();
+            *state.toggle_item.lock().expect("menu lock") = Some(toggle);
+            *state.update_item.lock().expect("menu lock") = Some(check);
+            *state.menu_items.lock().expect("menu lock") = Some((presets, open, quit));
+
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                loop {
+                    check_for_update(&handle, false);
+                    std::thread::sleep(update::INTERVAL);
+                }
+            });
 
             if let Err(e) = app.global_shortcut().register(TOGGLE_SHORTCUT) {
                 eprintln!("could not register {TOGGLE_SHORTCUT}: {e}");
@@ -573,4 +830,34 @@ fn main() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_audio_files_in_folders() {
+        let dir = std::env::temp_dir().join(format!("aurion-audio-{}", std::process::id()));
+        let album = dir.join("Album");
+        std::fs::create_dir_all(album.join(".hidden")).unwrap();
+        for f in ["b.MP3", "a.flac", "cover.jpg", ".hidden/x.mp3"] {
+            std::fs::write(album.join(f), b"").unwrap();
+        }
+        std::fs::write(dir.join("single.m4a"), b"").unwrap();
+        let found = audio_files(vec![
+            dir.join("single.m4a"),
+            album.clone(),
+            dir.join("notes.txt"),
+        ]);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(
+            found,
+            vec![
+                dir.join("single.m4a"),
+                album.join("a.flac"),
+                album.join("b.MP3")
+            ]
+        );
+    }
 }

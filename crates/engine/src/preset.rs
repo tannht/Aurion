@@ -35,51 +35,17 @@ pub struct Preset {
 /// Presets shipped with Aurion. Their values are Aurion's own starting points.
 pub fn builtin_presets() -> Vec<Preset> {
     let base = Settings::default();
-    let mut music = base.clone();
-    music.eq.enabled = true;
-    music.bass.enabled = true;
-    music.bass.amount = 3.0;
-    music.width.enabled = true;
-    music.width.amount = 1.2;
-
-    let mut movie = base.clone();
-    movie.surround.enabled = true;
-    movie.bass.enabled = true;
-    movie.bass.amount = 4.0;
-    movie.ambience.enabled = true;
-    movie.ambience.mix = 0.12;
-
-    let mut night = base.clone();
-    night.night_mode = true;
-    night.bass.enabled = true;
-    night.bass.amount = -3.0;
-
-    let mut spatial = base.clone();
-    spatial.surround.enabled = true;
-    spatial.surround.intensity = 0.8;
-    spatial.ambience.enabled = true;
-    spatial.ambience.mix = 0.1;
-    spatial.ambience.size = 0.4;
-
-    let scenes = [
-        ("Flat", base.clone()),
-        ("Music", music),
-        ("Movie", movie),
-        ("Night", night),
-        ("Spatial", spatial),
-    ];
-    // Genre curves on the 10-band EQ (31 Hz … 16 kHz), Aurion's own: broad,
-    // gentle shapes within ±6 dB. The pre-amp follows the curve, so boosts
-    // never clip.
-    let genres = GENRE_CURVES.iter().map(|&(name, gains)| {
+    // Presets are EQ curves only (see `Settings::with_preset`), on the 10-band
+    // EQ (31 Hz … 16 kHz), Aurion's own: broad, gentle shapes within ±6 dB. The
+    // pre-amp follows the curve, so boosts never clip.
+    let curves = CURVES.iter().map(|&(name, gains)| {
         let mut s = base.clone();
         s.eq.enabled = true;
         s.eq.gains_db = gains;
         (name, s)
     });
-    scenes
-        .into_iter()
-        .chain(genres)
+    std::iter::once(("Flat", base.clone()))
+        .chain(curves)
         .map(|(name, settings)| Preset {
             name: name.into(),
             settings,
@@ -89,7 +55,18 @@ pub fn builtin_presets() -> Vec<Preset> {
 }
 
 /// Bands: 31, 62, 125, 250, 500 Hz, 1, 2, 4, 8, 16 kHz.
-const GENRE_CURVES: [(&str, [f32; 10]); 11] = [
+const CURVES: [(&str, [f32; 10]); 15] = [
+    ("Music", [3.0, 2.5, 1.0, 0.0, -0.5, 0.0, 0.5, 1.5, 2.5, 2.5]),
+    ("Movie", [3.5, 3.0, 1.5, 0.0, -1.0, 1.0, 2.0, 1.5, 1.0, 0.5]),
+    // Less boom and hiss, clearer dialogue at low volume.
+    (
+        "Night",
+        [-3.0, -2.5, -1.0, 0.0, 0.5, 1.0, 1.5, 1.0, -0.5, -1.5],
+    ),
+    (
+        "Spatial",
+        [1.0, 1.0, 0.0, -0.5, -1.0, 0.0, 1.0, 2.0, 3.0, 3.5],
+    ),
     ("Rock", [4.0, 3.0, 1.5, 0.0, -1.0, -1.0, 1.0, 2.5, 3.5, 3.5]),
     (
         "Pop",

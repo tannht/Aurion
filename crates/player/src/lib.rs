@@ -50,7 +50,7 @@ impl SettingsArgs {
     }
 
     /// Build the starting settings: `base` (for example the remembered state),
-    /// replaced by `--preset`, then `--fx` and `--hrir` on top.
+    /// with the EQ of `--preset`, then `--fx` and `--hrir` on top.
     pub fn resolve(&self, store: Option<&Store>, base: Settings) -> Result<Settings> {
         let mut settings = base;
         if let Some(name) = &self.preset {
@@ -278,7 +278,11 @@ mod tests {
         assert!(args.take("--fx", &mut rest).unwrap());
         assert!(!args.take("--other", &mut rest).unwrap());
         let s = args.resolve(None, Settings::default()).unwrap();
-        assert!(s.night_mode && s.surround.enabled);
+        assert!(s.eq.enabled, "the preset's EQ");
+        assert!(
+            !s.night_mode && s.surround.enabled,
+            "only --fx turns effects on"
+        );
         args.preset = Some("does not exist".into());
         assert!(args.resolve(None, Settings::default()).is_err());
     }

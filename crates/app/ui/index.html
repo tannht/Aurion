@@ -5,12 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Aurion</title>
   <link rel="stylesheet" href="style.css">
+  <script src="theme.js"></script>
+  <script src="i18n.js"></script>
 </head>
-<body>
+<body data-view="sound">
   <!-- Inline icon set (drawn for Aurion). -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
-      <symbol id="i-logo" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M14.53 9.88a3.3 3.3 0 0 1 0 4.24M15.98 8.66a5.2 5.2 0 0 1 0 6.68M17.28 7.25a7.1 7.1 0 0 1 0 9.5M9.47 9.88a3.3 3.3 0 0 0 0 4.24M8.02 8.66a5.2 5.2 0 0 0 0 6.68M6.72 7.25a7.1 7.1 0 0 0 0 9.5"/></g><circle cx="12" cy="12" r="1.5" fill="currentColor"/></symbol>
       <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="18" cy="12" r="1.8" fill="currentColor"/></symbol>
       <symbol id="i-headphones" viewBox="0 0 24 24"><path d="M4 15v-3a8 8 0 0 1 16 0v3" fill="none" stroke="currentColor" stroke-width="2"/><rect x="3" y="14" width="5" height="7" rx="2" fill="currentColor"/><rect x="16" y="14" width="5" height="7" rx="2" fill="currentColor"/></symbol>
       <symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 2.5 20.5 7v10L12 21.5 3.5 17V7z M3.5 7 12 11.5 20.5 7 M12 11.5v10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
@@ -30,157 +31,250 @@
       <symbol id="i-preset" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></symbol>
       <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
       <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6.5" y="5.5" width="4" height="13" rx="1" fill="currentColor"/><rect x="13.5" y="5.5" width="4" height="13" rx="1" fill="currentColor"/></symbol>
+      <symbol id="i-prev" viewBox="0 0 24 24"><path d="M6.5 6v12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M18 6.5v11l-8.5-5.5z" fill="currentColor"/></symbol>
+      <symbol id="i-next" viewBox="0 0 24 24"><path d="M17.5 6v12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M6 6.5v11l8.5-5.5z" fill="currentColor"/></symbol>
+      <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 6h10M4 11h10M4 16h6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M17 17.5V8l4-1.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="15.5" cy="17.5" r="2" fill="currentColor"/></symbol>
+      <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M3.5 7h3c3 0 4.5 10 8 10h5M3.5 17h3c1.4 0 2.4-1.6 3.3-3.6M13.8 9.6C14.6 8.2 15.5 7 17 7h3.5M17.5 4l3 3-3 3M17.5 14l3 3-3 3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
+      <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M5 11V9.5A2.5 2.5 0 0 1 7.5 7H19M16 4l3 3-3 3M19 13v1.5a2.5 2.5 0 0 1-2.5 2.5H5M8 20l-3-3 3-3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
+      <symbol id="i-repeat-one" viewBox="0 0 24 24"><path d="M5 11V9.5A2.5 2.5 0 0 1 7.5 7H19M16 4l3 3-3 3M19 13v1.5a2.5 2.5 0 0 1-2.5 2.5H5M8 20l-3-3 3-3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M11.3 11.2l1.2-.8v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="1.5"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
+      <symbol id="i-note" viewBox="0 0 24 24"><path d="M9 17.5V6.5l10-2v11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="6.8" cy="17.5" r="2.3" fill="currentColor"/><circle cx="16.8" cy="15.5" r="2.3" fill="currentColor"/></symbol>
+      <symbol id="i-radio" viewBox="0 0 24 24"><rect x="3.5" y="8" width="17" height="11.5" rx="2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M7 8l10-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="9" cy="13.8" r="2.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M14.5 12.5h3M14.5 15.5h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
       <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 11v6M12 7.5v.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
       <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
       <symbol id="i-head" viewBox="0 0 48 48"><!-- top view, facing the front speakers --><ellipse cx="10.5" cy="25" rx="3" ry="5" fill="#6878ad"/><ellipse cx="37.5" cy="25" rx="3" ry="5" fill="#6878ad"/><path d="M21 11.5l3-5 3 5z" fill="#6878ad"/><circle cx="24" cy="25" r="13.5" fill="#4a5a8c"/></symbol>
     </defs>
   </svg>
 
+  <div class="shell">
+  <aside class="sidebar">
+    <div class="side-top" data-tauri-drag-region></div>
+    <div class="side-brand" data-tauri-drag-region><span class="side-logo"><img src="logo.png" alt=""></span><span>Aurion</span></div>
+    <nav class="nav" aria-label="Sections" data-i18n-attr="aria-label">
+      <button data-nav="sound" class="on" data-i18n><svg><use href="#i-ambience"/></svg>Sound</button>
+      <button data-nav="eq" data-i18n><svg><use href="#i-sliders"/></svg>Equalizer</button>
+      <button data-nav-open="surround-open" data-i18n><svg><use href="#i-cube"/></svg>3D Surround</button>
+      <button data-nav="music" data-i18n><svg><use href="#i-list"/></svg>Music &amp; Radio</button>
+    </nav>
+    <span class="grow" data-tauri-drag-region></span>
+    <button id="side-power" data-on="ON" data-off="OFF" class="side-power" title="Turn Aurion on or off" data-i18n-attr="title"><span class="dot"></span>Aurion</button>
+  </aside>
+
+  <div class="main">
+    <div class="waves" aria-hidden="true"><svg viewBox="0 0 2400 600" preserveAspectRatio="none" focusable="false">
+      <defs><linearGradient id="wave-g" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="1200" y2="0" spreadMethod="repeat">
+        <stop offset="0" style="stop-color: var(--ring-a)"/><stop offset=".33" style="stop-color: var(--ring-b)"/><stop offset=".66" style="stop-color: var(--ring-c)"/><stop offset="1" style="stop-color: var(--ring-a)"/>
+      </linearGradient></defs>
+      <g fill="none" stroke="url(#wave-g)" stroke-linecap="round"><path d="M0 300.0 L12 308.7 L24 318.1 L36 328.0 L48 338.3 L60 348.6 L72 358.8 L84 368.6 L96 377.7 L108 385.9 L120 393.0 L132 398.6 L144 402.8 L156 405.2 L168 405.7 L180 404.3 L192 401.0 L204 395.7 L216 388.5 L228 379.5 L240 369.0 L252 357.0 L264 343.8 L276 329.7 L288 315.0 L300 300.0 L312 285.0 L324 270.3 L336 256.2 L348 243.0 L360 231.0 L372 220.5 L384 211.5 L396 204.3 L408 199.0 L420 195.7 L432 194.3 L444 194.8 L456 197.2 L468 201.4 L480 207.0 L492 214.1 L504 222.3 L516 231.4 L528 241.2 L540 251.4 L552 261.7 L564 272.0 L576 281.9 L588 291.3 L600 300.0 L612 307.8 L624 314.7 L636 320.6 L648 325.3 L660 329.0 L672 331.6 L684 333.1 L696 333.8 L708 333.5 L720 332.6 L732 331.0 L744 329.0 L756 326.6 L768 324.0 L780 321.2 L792 318.5 L804 315.8 L816 313.2 L828 310.8 L840 308.6 L852 306.6 L864 304.8 L876 303.1 L888 301.5 L900 300.0 L912 298.5 L924 296.9 L936 295.2 L948 293.4 L960 291.4 L972 289.2 L984 286.8 L996 284.2 L1008 281.5 L1020 278.8 L1032 276.0 L1044 273.4 L1056 271.0 L1068 269.0 L1080 267.4 L1092 266.5 L1104 266.2 L1116 266.9 L1128 268.4 L1140 271.0 L1152 274.7 L1164 279.4 L1176 285.3 L1188 292.2 L1200 300.0 L1212 308.7 L1224 318.1 L1236 328.0 L1248 338.3 L1260 348.6 L1272 358.8 L1284 368.6 L1296 377.7 L1308 385.9 L1320 393.0 L1332 398.6 L1344 402.8 L1356 405.2 L1368 405.7 L1380 404.3 L1392 401.0 L1404 395.7 L1416 388.5 L1428 379.5 L1440 369.0 L1452 357.0 L1464 343.8 L1476 329.7 L1488 315.0 L1500 300.0 L1512 285.0 L1524 270.3 L1536 256.2 L1548 243.0 L1560 231.0 L1572 220.5 L1584 211.5 L1596 204.3 L1608 199.0 L1620 195.7 L1632 194.3 L1644 194.8 L1656 197.2 L1668 201.4 L1680 207.0 L1692 214.1 L1704 222.3 L1716 231.4 L1728 241.2 L1740 251.4 L1752 261.7 L1764 272.0 L1776 281.9 L1788 291.3 L1800 300.0 L1812 307.8 L1824 314.7 L1836 320.6 L1848 325.3 L1860 329.0 L1872 331.6 L1884 333.1 L1896 333.8 L1908 333.5 L1920 332.6 L1932 331.0 L1944 329.0 L1956 326.6 L1968 324.0 L1980 321.2 L1992 318.5 L2004 315.8 L2016 313.2 L2028 310.8 L2040 308.6 L2052 306.6 L2064 304.8 L2076 303.1 L2088 301.5 L2100 300.0 L2112 298.5 L2124 296.9 L2136 295.2 L2148 293.4 L2160 291.4 L2172 289.2 L2184 286.8 L2196 284.2 L2208 281.5 L2220 278.8 L2232 276.0 L2244 273.4 L2256 271.0 L2268 269.0 L2280 267.4 L2292 266.5 L2304 266.2 L2316 266.9 L2328 268.4 L2340 271.0 L2352 274.7 L2364 279.4 L2376 285.3 L2388 292.2 L2400 300.0" stroke-width="2.2" opacity="0.55"/><path d="M0 385.3 L12 388.8 L24 389.1 L36 386.0 L48 379.7 L60 370.4 L72 358.6 L84 344.6 L96 329.1 L108 312.8 L120 296.2 L132 280.1 L144 265.2 L156 251.9 L168 240.8 L180 232.3 L192 226.6 L204 223.9 L216 224.1 L228 227.1 L240 232.7 L252 240.4 L264 249.9 L276 260.7 L288 272.2 L300 283.9 L312 295.2 L324 305.9 L336 315.3 L348 323.4 L360 329.7 L372 334.3 L384 337.0 L396 338.0 L408 337.3 L420 335.3 L432 332.1 L444 328.0 L456 323.4 L468 318.4 L480 313.4 L492 308.6 L504 304.2 L516 300.4 L528 297.1 L540 294.5 L552 292.5 L564 291.2 L576 290.3 L588 289.9 L600 289.9 L612 290.2 L624 290.6 L636 291.3 L648 292.0 L660 292.9 L672 294.0 L684 295.2 L696 296.7 L708 298.4 L720 300.5 L732 302.9 L744 305.6 L756 308.5 L768 311.6 L780 314.8 L792 317.9 L804 320.7 L816 323.1 L828 324.7 L840 325.4 L852 325.0 L864 323.4 L876 320.4 L888 316.1 L900 310.3 L912 303.4 L924 295.4 L936 286.6 L948 277.4 L960 268.1 L972 259.2 L984 251.2 L996 244.4 L1008 239.4 L1020 236.4 L1032 235.7 L1044 237.6 L1056 242.1 L1068 249.2 L1080 258.8 L1092 270.4 L1104 283.8 L1116 298.4 L1128 313.8 L1140 329.1 L1152 343.9 L1164 357.5 L1176 369.3 L1188 378.7 L1200 385.3 L1212 388.8 L1224 389.1 L1236 386.0 L1248 379.7 L1260 370.4 L1272 358.6 L1284 344.6 L1296 329.1 L1308 312.8 L1320 296.2 L1332 280.1 L1344 265.2 L1356 251.9 L1368 240.8 L1380 232.3 L1392 226.6 L1404 223.9 L1416 224.1 L1428 227.1 L1440 232.7 L1452 240.4 L1464 249.9 L1476 260.7 L1488 272.2 L1500 283.9 L1512 295.2 L1524 305.9 L1536 315.3 L1548 323.4 L1560 329.7 L1572 334.3 L1584 337.0 L1596 338.0 L1608 337.3 L1620 335.3 L1632 332.1 L1644 328.0 L1656 323.4 L1668 318.4 L1680 313.4 L1692 308.6 L1704 304.2 L1716 300.4 L1728 297.1 L1740 294.5 L1752 292.5 L1764 291.2 L1776 290.3 L1788 289.9 L1800 289.9 L1812 290.2 L1824 290.6 L1836 291.3 L1848 292.0 L1860 292.9 L1872 294.0 L1884 295.2 L1896 296.7 L1908 298.4 L1920 300.5 L1932 302.9 L1944 305.6 L1956 308.5 L1968 311.6 L1980 314.8 L1992 317.9 L2004 320.7 L2016 323.1 L2028 324.7 L2040 325.4 L2052 325.0 L2064 323.4 L2076 320.4 L2088 316.1 L2100 310.3 L2112 303.4 L2124 295.4 L2136 286.6 L2148 277.4 L2160 268.1 L2172 259.2 L2184 251.2 L2196 244.4 L2208 239.4 L2220 236.4 L2232 235.7 L2244 237.6 L2256 242.1 L2268 249.2 L2280 258.8 L2292 270.4 L2304 283.8 L2316 298.4 L2328 313.8 L2340 329.1 L2352 343.9 L2364 357.5 L2376 369.3 L2388 378.7 L2400 385.3" stroke-width="1.6" opacity="0.45"/><path d="M0 386.5 L12 378.4 L24 370.2 L36 362.0 L48 353.8 L60 345.8 L72 338.0 L84 330.5 L96 323.3 L108 316.5 L120 310.2 L132 304.3 L144 299.0 L156 294.2 L168 289.9 L180 286.2 L192 283.1 L204 280.5 L216 278.4 L228 276.8 L240 275.7 L252 275.1 L264 274.8 L276 274.9 L288 275.3 L300 275.9 L312 276.7 L324 277.6 L336 278.7 L348 279.8 L360 280.8 L372 281.8 L384 282.8 L396 283.6 L408 284.2 L420 284.7 L432 284.9 L444 285.0 L456 284.9 L468 284.5 L480 284.0 L492 283.3 L504 282.4 L516 281.4 L528 280.4 L540 279.3 L552 278.3 L564 277.2 L576 276.3 L588 275.6 L600 275.1 L612 274.8 L624 274.9 L636 275.3 L648 276.1 L660 277.4 L672 279.2 L684 281.4 L696 284.3 L708 287.6 L720 291.5 L732 296.0 L744 301.0 L756 306.6 L768 312.6 L780 319.1 L792 326.1 L804 333.4 L816 341.0 L828 348.9 L840 357.0 L852 365.2 L864 373.4 L876 381.6 L888 389.7 L900 397.5 L912 405.1 L924 412.3 L936 419.1 L948 425.3 L960 431.0 L972 436.0 L984 440.3 L996 443.9 L1008 446.7 L1020 448.6 L1032 449.7 L1044 450.0 L1056 449.4 L1068 447.9 L1080 445.7 L1092 442.6 L1104 438.7 L1116 434.1 L1128 428.8 L1140 422.9 L1152 416.5 L1164 409.5 L1176 402.2 L1188 394.5 L1200 386.5 L1212 378.4 L1224 370.2 L1236 362.0 L1248 353.8 L1260 345.8 L1272 338.0 L1284 330.5 L1296 323.3 L1308 316.5 L1320 310.2 L1332 304.3 L1344 299.0 L1356 294.2 L1368 289.9 L1380 286.2 L1392 283.1 L1404 280.5 L1416 278.4 L1428 276.8 L1440 275.7 L1452 275.1 L1464 274.8 L1476 274.9 L1488 275.3 L1500 275.9 L1512 276.7 L1524 277.6 L1536 278.7 L1548 279.8 L1560 280.8 L1572 281.8 L1584 282.8 L1596 283.6 L1608 284.2 L1620 284.7 L1632 284.9 L1644 285.0 L1656 284.9 L1668 284.5 L1680 284.0 L1692 283.3 L1704 282.4 L1716 281.4 L1728 280.4 L1740 279.3 L1752 278.3 L1764 277.2 L1776 276.3 L1788 275.6 L1800 275.1 L1812 274.8 L1824 274.9 L1836 275.3 L1848 276.1 L1860 277.4 L1872 279.2 L1884 281.4 L1896 284.3 L1908 287.6 L1920 291.5 L1932 296.0 L1944 301.0 L1956 306.6 L1968 312.6 L1980 319.1 L1992 326.1 L2004 333.4 L2016 341.0 L2028 348.9 L2040 357.0 L2052 365.2 L2064 373.4 L2076 381.6 L2088 389.7 L2100 397.5 L2112 405.1 L2124 412.3 L2136 419.1 L2148 425.3 L2160 431.0 L2172 436.0 L2184 440.3 L2196 443.9 L2208 446.7 L2220 448.6 L2232 449.7 L2244 450.0 L2256 449.4 L2268 447.9 L2280 445.7 L2292 442.6 L2304 438.7 L2316 434.1 L2328 428.8 L2340 422.9 L2352 416.5 L2364 409.5 L2376 402.2 L2388 394.5 L2400 386.5" stroke-width="1.2" opacity="0.35"/><path d="M0 342.5 L12 353.9 L24 361.3 L36 363.8 L48 360.9 L60 352.8 L72 340.0 L84 323.8 L96 305.8 L108 287.9 L120 271.9 L132 259.4 L144 251.9 L156 250.2 L168 254.4 L180 264.2 L192 278.4 L204 295.7 L216 314.2 L228 332.1 L240 347.4 L252 358.7 L264 364.9 L276 365.5 L288 360.7 L300 351.0 L312 337.7 L324 322.3 L336 306.4 L348 291.7 L360 279.6 L372 271.1 L384 267.0 L396 267.4 L408 271.9 L420 279.8 L432 290.0 L444 301.3 L456 312.5 L468 322.3 L480 330.0 L492 334.9 L504 336.9 L516 336.0 L528 332.6 L540 327.5 L552 321.2 L564 314.8 L576 308.7 L588 303.6 L600 299.9 L612 297.8 L624 297.2 L636 298.0 L648 299.8 L660 302.3 L672 305.1 L684 308.0 L696 310.6 L708 312.7 L720 314.4 L732 315.5 L744 316.0 L756 316.0 L768 315.6 L780 314.6 L792 313.3 L804 311.6 L816 309.5 L828 307.2 L840 304.9 L852 302.6 L864 300.8 L876 299.7 L888 299.5 L900 300.6 L912 302.9 L924 306.5 L936 311.1 L948 316.5 L960 322.1 L972 327.2 L984 331.1 L996 333.2 L1008 333.1 L1020 330.3 L1032 324.9 L1044 317.2 L1056 307.7 L1068 297.5 L1080 287.5 L1092 278.9 L1104 272.8 L1116 270.2 L1128 271.5 L1140 277.0 L1152 286.4 L1164 298.9 L1176 313.4 L1188 328.5 L1200 342.5 L1212 353.9 L1224 361.3 L1236 363.8 L1248 360.9 L1260 352.8 L1272 340.0 L1284 323.8 L1296 305.8 L1308 287.9 L1320 271.9 L1332 259.4 L1344 251.9 L1356 250.2 L1368 254.4 L1380 264.2 L1392 278.4 L1404 295.7 L1416 314.2 L1428 332.1 L1440 347.4 L1452 358.7 L1464 364.9 L1476 365.5 L1488 360.7 L1500 351.0 L1512 337.7 L1524 322.3 L1536 306.4 L1548 291.7 L1560 279.6 L1572 271.1 L1584 267.0 L1596 267.4 L1608 271.9 L1620 279.8 L1632 290.0 L1644 301.3 L1656 312.5 L1668 322.3 L1680 330.0 L1692 334.9 L1704 336.9 L1716 336.0 L1728 332.6 L1740 327.5 L1752 321.2 L1764 314.8 L1776 308.7 L1788 303.6 L1800 299.9 L1812 297.8 L1824 297.2 L1836 298.0 L1848 299.8 L1860 302.3 L1872 305.1 L1884 308.0 L1896 310.6 L1908 312.7 L1920 314.4 L1932 315.5 L1944 316.0 L1956 316.0 L1968 315.6 L1980 314.6 L1992 313.3 L2004 311.6 L2016 309.5 L2028 307.2 L2040 304.9 L2052 302.6 L2064 300.8 L2076 299.7 L2088 299.5 L2100 300.6 L2112 302.9 L2124 306.5 L2136 311.1 L2148 316.5 L2160 322.1 L2172 327.2 L2184 331.1 L2196 333.2 L2208 333.1 L2220 330.3 L2232 324.9 L2244 317.2 L2256 307.7 L2268 297.5 L2280 287.5 L2292 278.9 L2304 272.8 L2316 270.2 L2328 271.5 L2340 277.0 L2352 286.4 L2364 298.9 L2376 313.4 L2388 328.5 L2400 342.5" stroke-width="1.0" opacity="0.35"/><path d="M0 324.9 L12 312.6 L24 295.1 L36 276.9 L48 262.5 L60 255.4 L72 257.1 L84 266.7 L96 281.5 L108 297.6 L120 310.9 L132 318.3 L144 318.3 L156 311.6 L168 300.1 L180 287.1 L192 275.8 L204 269.0 L216 267.8 L228 272.1 L240 280.2 L252 289.8 L264 298.4 L276 303.9 L288 305.5 L300 303.2 L312 298.0 L324 291.7 L336 285.9 L348 281.8 L360 280.4 L372 281.4 L384 284.3 L396 288.0 L408 291.6 L420 294.3 L432 295.5 L444 295.3 L456 293.8 L468 291.7 L480 289.5 L492 287.6 L504 286.4 L516 286.0 L528 286.6 L540 288.0 L552 290.0 L564 292.1 L576 294.0 L588 295.2 L600 295.1 L612 293.7 L624 290.9 L636 287.4 L648 283.9 L660 281.4 L672 280.9 L684 282.8 L696 287.1 L708 292.9 L720 298.9 L732 303.4 L744 305.0 L756 302.6 L768 296.6 L780 287.9 L792 278.7 L804 271.4 L816 268.2 L828 270.5 L840 278.2 L852 289.7 L864 302.4 L876 313.0 L888 318.4 L900 316.8 L912 308.2 L924 294.3 L936 278.4 L948 264.5 L960 256.5 L972 256.6 L984 265.3 L996 280.6 L1008 298.8 L1020 315.5 L1032 326.2 L1044 328.1 L1056 320.4 L1068 304.9 L1080 285.4 L1092 266.9 L1104 254.0 L1116 250.1 L1128 256.0 L1140 270.4 L1152 289.6 L1164 308.7 L1176 322.9 L1188 328.7 L1200 324.9 L1212 312.6 L1224 295.1 L1236 276.9 L1248 262.5 L1260 255.4 L1272 257.1 L1284 266.7 L1296 281.5 L1308 297.6 L1320 310.9 L1332 318.3 L1344 318.3 L1356 311.6 L1368 300.1 L1380 287.1 L1392 275.8 L1404 269.0 L1416 267.8 L1428 272.1 L1440 280.2 L1452 289.8 L1464 298.4 L1476 303.9 L1488 305.5 L1500 303.2 L1512 298.0 L1524 291.7 L1536 285.9 L1548 281.8 L1560 280.4 L1572 281.4 L1584 284.3 L1596 288.0 L1608 291.6 L1620 294.3 L1632 295.5 L1644 295.3 L1656 293.8 L1668 291.7 L1680 289.5 L1692 287.6 L1704 286.4 L1716 286.0 L1728 286.6 L1740 288.0 L1752 290.0 L1764 292.1 L1776 294.0 L1788 295.2 L1800 295.1 L1812 293.7 L1824 290.9 L1836 287.4 L1848 283.9 L1860 281.4 L1872 280.9 L1884 282.8 L1896 287.1 L1908 292.9 L1920 298.9 L1932 303.4 L1944 305.0 L1956 302.6 L1968 296.6 L1980 287.9 L1992 278.7 L2004 271.4 L2016 268.2 L2028 270.5 L2040 278.2 L2052 289.7 L2064 302.4 L2076 313.0 L2088 318.4 L2100 316.8 L2112 308.2 L2124 294.3 L2136 278.4 L2148 264.5 L2160 256.5 L2172 256.6 L2184 265.3 L2196 280.6 L2208 298.8 L2220 315.5 L2232 326.2 L2244 328.1 L2256 320.4 L2268 304.9 L2280 285.4 L2292 266.9 L2304 254.0 L2316 250.1 L2328 256.0 L2340 270.4 L2352 289.6 L2364 308.7 L2376 322.9 L2388 328.7 L2400 324.9" stroke-width="0.8" opacity="0.3"/></g>
+    </svg></div>
   <header class="titlebar" data-tauri-drag-region>
-    <h1 data-tauri-drag-region>Aurion</h1>
-    <button id="menu-btn" class="dots" aria-haspopup="true" aria-expanded="false" title="Menu"><svg><use href="#i-dots"/></svg></button>
+    <h1 id="view-title" data-tauri-drag-region data-i18n>Sound</h1>
+    <span class="grow" data-tauri-drag-region></span>
+    <button id="output-btn" class="pill" aria-haspopup="true" aria-expanded="false" data-i18n>Output <svg><use href="#i-headphones"/></svg></button>
+    <button id="apps-btn" class="pill" aria-haspopup="true" aria-expanded="false" hidden data-i18n>Apps <svg class="apps-icon"><use href="#i-apps"/></svg></button>
+    <button id="menu-btn" class="dots" aria-haspopup="true" aria-expanded="false" title="Menu" data-i18n-attr="title"><svg><use href="#i-dots"/></svg></button>
   </header>
 
-  <section class="toolbar">
-    <button id="enabled" class="brand" role="switch" aria-checked="false" title="Turn Aurion on or off">
-      <span class="app-icon"><svg><use href="#i-logo"/></svg></span>
-      <span class="brand-text">Aurion<br><b id="enabled-label">OFF</b></span>
+  <div class="view view-sound">
+  <section class="hero">
+    <button id="enabled" class="brand" role="switch" aria-checked="false" title="Turn Aurion on or off" data-i18n-attr="title">
+      <i class="ripple" aria-hidden="true"></i><i class="ripple r2" aria-hidden="true"></i><i class="ripple r3" aria-hidden="true"></i>
+      <span class="app-icon"><img src="logo.png" alt=""></span>
+      <span class="brand-text">Aurion<br><b id="enabled-label" data-i18n>OFF</b></span>
     </button>
-    <span class="divider"></span>
-    <button class="boost-toggle" data-toggle="boost.enabled" title="Volume boost on/off">Volume Boost</button>
-    <input class="boost-slider" type="range" min="0" max="12" step="0.5" data-path="boost.amount" data-format="db" aria-label="Volume boost">
-    <output class="boost-value" data-for="boost.amount"></output>
-    <span class="grow"></span>
-    <button id="output-btn" class="pill" aria-haspopup="true" aria-expanded="false">Output <svg><use href="#i-headphones"/></svg></button>
-    <button id="apps-btn" class="pill" aria-haspopup="true" aria-expanded="false" hidden>Apps <svg class="apps-icon"><use href="#i-apps"/></svg></button>
+    <button id="fx-reset" class="ghost fx-reset" title="Reset all effects to their defaults" data-i18n-attr="title"><svg><use href="#i-reset"/></svg><span data-i18n>Reset effects</span></button>
+    <div class="hero-info">
+      <h2 data-i18n>Sound Enhancer</h2>
+      <p class="muted" data-i18n>Spatial audio, EQ and effects for every app on this Mac.</p>
+      <div class="boost-row">
+        <button class="boost-toggle" data-toggle="boost.enabled" title="Volume boost on/off" data-i18n data-i18n-attr="title">Volume Boost</button>
+        <input class="boost-slider" type="range" min="0" max="12" step="0.5" data-path="boost.amount" data-format="db" aria-label="Volume boost" data-i18n-attr="aria-label">
+        <output class="boost-value" data-for="boost.amount"></output>
+      </div>
+    </div>
   </section>
-
   <section class="effects">
     <div class="fx-col">
-    <div class="fx fx-3d" data-toggle="surround.enabled" tabindex="0" role="switch" aria-label="3D Surround">
+    <div class="fx fx-3d" data-toggle="surround.enabled" tabindex="0" role="switch" aria-label="3D Surround" data-i18n-attr="aria-label">
       <span class="fx-value"><output data-for="surround.intensity"></output></span>
       <div class="knob-wrap">
-        <div class="knob" data-path="surround.intensity" data-min="0" data-max="1" data-format="percent" aria-label="3D intensity"></div>
+        <div class="knob" data-path="surround.intensity" data-min="0" data-max="1" data-format="percent" aria-label="3D intensity" data-i18n-attr="aria-label"></div>
         <svg class="knob-icon"><use href="#i-cube"/></svg>
         <span class="pm minus">−</span><span class="pm plus">+</span>
       </div>
     </div>
     <!-- outside the switch: a button inside role=switch is hidden from accessibility APIs -->
-    <span class="fx-label"><span id="surround-name">3D Surround</span> <button id="surround-open" class="go" title="3D Surround settings" aria-label="3D Surround settings"><svg><use href="#i-arrow"/></svg></button></span>
+    <span class="fx-label"><span id="surround-name" data-i18n>3D Surround</span> <button id="surround-open" class="go" title="3D Surround settings" aria-label="3D Surround settings" data-i18n-attr="title,aria-label"><svg><use href="#i-arrow"/></svg></button></span>
     </div>
     <span class="fx-divider"></span>
     <div class="fx" data-toggle="ambience.enabled" tabindex="0" role="switch">
       <span class="fx-value"><output data-for="ambience.mix"></output></span>
       <div class="knob-wrap">
-        <div class="knob" data-path="ambience.mix" data-min="0" data-max="0.6" data-format="percent" aria-label="Ambience amount"></div>
+        <div class="knob" data-path="ambience.mix" data-min="0" data-max="0.6" data-format="percent" aria-label="Ambience amount" data-i18n-attr="aria-label"></div>
         <svg class="knob-icon"><use href="#i-ambience"/></svg>
       </div>
-      <span class="fx-label">Ambience</span>
+      <span class="fx-label" data-i18n>Ambience</span>
     </div>
     <div class="fx" data-toggle="bass.enabled" tabindex="0" role="switch">
       <span class="fx-value"><output data-for="bass.amount"></output></span>
       <div class="knob-wrap">
-        <div class="knob" data-path="bass.amount" data-min="-12" data-max="12" data-format="db" aria-label="Bass level"></div>
+        <div class="knob" data-path="bass.amount" data-min="-12" data-max="12" data-format="db" aria-label="Bass level" data-i18n-attr="aria-label"></div>
         <svg class="knob-icon"><use href="#i-bass"/></svg>
       </div>
-      <span class="fx-label">Bass</span>
+      <span class="fx-label" data-i18n>Bass</span>
     </div>
-    <div class="fx" data-toggle="fidelity.enabled" tabindex="0" role="switch" title="Brighter, clearer highs (high shelf at 6 kHz)">
+    <div class="fx" data-toggle="fidelity.enabled" tabindex="0" role="switch" title="Brighter, clearer highs (high shelf at 6 kHz)" data-i18n-attr="title">
       <span class="fx-value"><output data-for="fidelity.amount"></output></span>
       <div class="knob-wrap">
-        <div class="knob" data-path="fidelity.amount" data-min="0" data-max="12" data-format="db" aria-label="Fidelity"></div>
+        <div class="knob" data-path="fidelity.amount" data-min="0" data-max="12" data-format="db" aria-label="Fidelity" data-i18n-attr="aria-label"></div>
         <svg class="knob-icon"><use href="#i-fidelity"/></svg>
       </div>
-      <span class="fx-label">Fidelity</span>
+      <span class="fx-label" data-i18n>Fidelity</span>
     </div>
     <div class="fx" data-toggle="width.enabled" tabindex="0" role="switch">
       <span class="fx-value"><output data-for="width.amount"></output></span>
       <div class="knob-wrap">
-        <div class="knob" data-path="width.amount" data-min="0" data-max="2" data-format="percent" aria-label="Stereo width"></div>
+        <div class="knob" data-path="width.amount" data-min="0" data-max="2" data-format="percent" aria-label="Stereo width" data-i18n-attr="aria-label"></div>
         <svg class="knob-icon"><use href="#i-width"/></svg>
       </div>
-      <span class="fx-label">Spatial Stereo</span>
+      <span class="fx-label" data-i18n>Spatial Stereo</span>
     </div>
     <div class="fx" data-toggle="night_mode" tabindex="0" role="switch">
       <span class="fx-value"></span>
       <div class="knob-wrap"><svg class="knob-icon"><use href="#i-night"/></svg></div>
-      <span class="fx-label">Night Mode</span>
+      <span class="fx-label" data-i18n>Night Mode</span>
     </div>
-    <div class="fx" data-toggle="pitch.enabled" tabindex="0" role="switch" title="Shift all audio up or down in pitch">
+    <div class="fx" data-toggle="pitch.enabled" tabindex="0" role="switch" title="Shift all audio up or down in pitch" data-i18n-attr="title">
       <span class="fx-value"><output data-for="pitch.amount"></output></span>
       <div class="knob-wrap">
-        <div class="knob" data-path="pitch.amount" data-min="-12" data-max="12" data-format="semitones" aria-label="Pitch in semitones"></div>
+        <div class="knob" data-path="pitch.amount" data-min="-12" data-max="12" data-format="semitones" aria-label="Pitch in semitones" data-i18n-attr="aria-label"></div>
         <svg class="knob-icon"><use href="#i-pitch"/></svg>
       </div>
-      <span class="fx-label">Pitch</span>
+      <span class="fx-label" data-i18n>Pitch</span>
     </div>
   </section>
 
   <div id="ambience-extra" class="extra" hidden>
-    <span class="extra-title">Ambience</span>
-    <label>Room size <input type="range" min="0" max="1" step="0.01" data-path="ambience.size" data-format="percent"><output data-for="ambience.size"></output></label>
-    <label>Decay <input type="range" min="0.3" max="5" step="0.1" data-path="ambience.decay_s" data-format="seconds"><output data-for="ambience.decay_s"></output></label>
+    <span class="extra-title" data-i18n>Ambience</span>
+    <label data-i18n>Room size <input type="range" min="0" max="1" step="0.01" data-path="ambience.size" data-format="percent"><output data-for="ambience.size"></output></label>
+    <label data-i18n>Decay <input type="range" min="0.3" max="5" step="0.1" data-path="ambience.decay_s" data-format="seconds"><output data-for="ambience.decay_s"></output></label>
+  </div>
   </div>
 
-  <main class="body">
+  <main class="body view-eq">
     <div class="row hp-row">
-      <button class="round-btn" data-toggle="correction.enabled" title="Headphone EQ on/off"><svg><use href="#i-headphones"/></svg></button>
-      <h2>Headphone EQ</h2>
+      <button class="round-btn" data-toggle="correction.enabled" title="Headphone EQ on/off" data-i18n-attr="title"><svg><use href="#i-headphones"/></svg></button>
+      <h2 data-i18n>Headphone EQ</h2>
       <div class="hp-search">
-        <input id="hp-query" type="search" placeholder="Search for Headphones" autocomplete="off" aria-label="Search for headphones">
-        <button id="hp-query-clear" class="in-field" title="Clear search"><svg><use href="#i-search"/></svg></button>
+        <input id="hp-query" type="search" placeholder="Search for Headphones" autocomplete="off" aria-label="Search for headphones" data-i18n-attr="aria-label,placeholder">
+        <button id="hp-query-clear" class="in-field" title="Clear search" data-i18n-attr="title"><svg><use href="#i-search"/></svg></button>
         <ul id="hp-results" class="results" hidden></ul>
       </div>
       <span id="hp-current" class="hp-current"></span>
-      <button id="hp-clear" class="link" title="Remove headphone correction">Remove</button>
-      <span class="info" title="Correction data from AutoEq by Jaakko Pasanen (github.com/jaakkopasanen/AutoEq, MIT licence)."><svg><use href="#i-info"/></svg></span>
+      <button id="hp-clear" class="link" title="Remove headphone correction" data-i18n data-i18n-attr="title">Remove</button>
+      <button id="hp-info" class="info" aria-label="About Headphone EQ" aria-expanded="false" data-i18n-attr="aria-label"><svg><use href="#i-info"/></svg></button>
     </div>
 
     <div class="row eq-row">
-      <button class="round-btn" data-toggle="eq.enabled" title="Equalizer on/off"><svg><use href="#i-sliders"/></svg></button>
-      <h2>Equalizer</h2>
-      <div class="seg" role="group" aria-label="Equalizer bands"><button data-bands="10">10 Bands</button><button data-bands="31">31 Bands</button></div>
-      <button id="eq-flat" class="icon-btn" title="Reset to flat"><svg><use href="#i-reset"/></svg></button>
+      <button class="round-btn" data-toggle="eq.enabled" title="Equalizer on/off" data-i18n-attr="title"><svg><use href="#i-sliders"/></svg></button>
+      <h2 data-i18n>Equalizer</h2>
+      <div class="seg" role="group" aria-label="Equalizer bands" data-i18n-attr="aria-label"><button data-bands="10" data-i18n>10 Bands</button><button data-bands="31" data-i18n>31 Bands</button></div>
+      <button id="eq-flat" class="icon-btn" title="Reset to flat" data-i18n-attr="title"><svg><use href="#i-reset"/></svg></button>
       <span class="grow"></span>
-      <button id="preset-save" class="star" title="Save current settings as a preset"><svg><use href="#i-star"/></svg></button>
+      <button id="preset-save" class="star" title="Save current settings as a preset" data-i18n-attr="title"><svg><use href="#i-star"/></svg></button>
       <div class="preset-picker">
         <button id="preset-btn" class="select" aria-haspopup="listbox" aria-expanded="false">
           <svg id="preset-icon"><use href="#i-preset"/></svg>
-          <span id="preset-current">Presets</span>
+          <span id="preset-current" data-i18n>Presets</span>
           <svg class="chev"><use href="#i-chevron"/></svg>
         </button>
         <div id="preset-menu" class="dropdown" hidden>
           <div class="dropdown-head">
             <div class="seg seg-btns" role="tablist">
-              <button data-filter="all" class="on" role="tab">All</button>
-              <button data-filter="mine" role="tab" title="My presets" aria-label="My presets"><svg><use href="#i-user"/></svg></button>
+              <button data-filter="all" class="on" role="tab" data-i18n>All</button>
+              <button data-filter="mine" role="tab" title="My presets" aria-label="My presets" data-i18n-attr="title,aria-label"><svg><use href="#i-user"/></svg></button>
             </div>
-            <button id="preset-close" class="icon-btn flip" title="Close"><svg><use href="#i-chevron"/></svg></button>
+            <button id="preset-close" class="icon-btn flip" title="Close" data-i18n-attr="title"><svg><use href="#i-chevron"/></svg></button>
           </div>
           <ul id="preset-list" role="listbox"></ul>
-          <button id="preset-edit" class="dropdown-foot">Edit</button>
+          <button id="preset-edit" class="dropdown-foot" data-i18n>Edit</button>
         </div>
       </div>
     </div>
 
     <div class="eq-stage">
       <div id="eq" class="eq"></div>
-      <div class="level" aria-label="Output level">
+      <div id="eq-shift" class="level" title="Drag to move the whole EQ up or down (double-click: centre)" data-i18n-attr="title">
         <div class="level-scale"></div>
-        <i id="level-mark" class="level-mark"></i>
+        <i id="level-mark" class="level-mark" tabindex="0" role="slider" aria-label="Whole EQ level" data-i18n-attr="aria-label"></i>
       </div>
     </div>
   </main>
 
+    <section class="view view-music">
+      <div class="mv-hero">
+        <div class="mv-cover thumb"><img id="mv-art" alt="" hidden><svg><use href="#i-note"/></svg></div>
+        <div class="mv-info">
+          <span id="mv-kicker" class="mv-kicker" data-i18n>Now playing</span>
+          <h2 id="mv-title"></h2>
+          <p id="mv-sub" class="mv-sub"></p>
+          <canvas id="mv-viz" class="mv-viz" aria-hidden="true"></canvas>
+          <div id="mv-chips" class="mv-chips" aria-label="Sound" data-i18n-attr="aria-label"></div>
+        </div>
+      </div>
+      <div class="mv-lib">
+        <div class="pl-head">
+          <div class="seg pl-tabs">
+            <button data-pl-tab="list" class="on" data-i18n>Playlist</button>
+            <button data-pl-tab="radio" data-i18n>Radio</button>
+          </div>
+          <span class="grow"></span>
+          <span id="pl-list-tools" class="pl-tools">
+            <button id="pl-add" class="ghost" data-i18n><svg><use href="#i-plus"/></svg> Files…</button>
+            <button id="pl-add-folder" class="ghost" data-i18n><svg><use href="#i-folder"/></svg> Folder…</button>
+            <button id="pl-clear" class="link" data-i18n>Clear</button>
+          </span>
+        </div>
+        <ol id="pl-list" class="pl-list"></ol>
+        <div id="radio-pane" hidden>
+          <div class="radio-search"><input id="radio-q" type="search" placeholder="Search stations (jazz, BBC, lofi…)" spellcheck="false" data-i18n-attr="placeholder"></div>
+          <ul id="radio-list" class="pl-list radio-list"></ul>
+          <p class="muted small radio-credit" data-i18n>Stations from radio-browser.info. Click to play, + to keep one in the playlist.</p>
+        </div>
+      </div>
+    </section>
+    <section class="player" aria-label="Music player" data-i18n-attr="aria-label">
+    <button id="pl-btn" class="icon-btn pl-btn" title="Playlist" aria-label="Playlist" aria-expanded="false" data-i18n-attr="title,aria-label"><svg><use href="#i-list"/></svg></button>
+    <div class="np-art thumb"><img id="np-art" alt="" hidden><svg><use href="#i-note"/></svg></div>
+    <div class="np">
+      <strong id="np-title" data-i18n>No music</strong>
+      <span id="np-sub" class="muted small" data-i18n>Add audio files to the playlist</span>
+    </div>
+    <div class="transport">
+      <button id="pl-prev" class="icon-btn" aria-label="Previous" data-i18n-attr="aria-label"><svg><use href="#i-prev"/></svg></button>
+      <button id="pl-play" class="play-btn" aria-label="Play" data-i18n-attr="aria-label"><svg><use href="#i-play"/></svg></button>
+      <button id="pl-next" class="icon-btn" aria-label="Next" data-i18n-attr="aria-label"><svg><use href="#i-next"/></svg></button>
+    </div>
+    <span id="pl-time" class="time">0:00</span>
+    <input id="pl-seek" class="seek" type="range" min="0" max="1000" step="1" value="0" aria-label="Position" data-i18n-attr="aria-label">
+    <span id="pl-dur" class="time">0:00</span>
+    <button id="pl-shuffle" class="icon-btn mode" aria-label="Shuffle" aria-pressed="false" data-i18n-attr="aria-label"><svg><use href="#i-shuffle"/></svg></button>
+    <button id="pl-repeat" class="icon-btn mode" aria-label="Repeat: off" aria-pressed="false" data-i18n-attr="aria-label"><svg><use href="#i-repeat"/></svg></button>
+  </section>
+
   <footer class="statusbar">
     <span id="status-dot" class="dot"></span>
     <div class="status-text">
-      <strong id="status">Starting…</strong>
+      <strong id="status" data-i18n>Starting…</strong>
       <span id="warning" class="warning" hidden></span>
     </div>
-    <button id="restart" class="ghost" hidden>Try again</button>
+    <button id="restart" class="ghost" hidden data-i18n>Try again</button>
+    <button id="update" class="ghost update" hidden></button>
     <span class="grow"></span>
-    <div class="meters" aria-label="Signal levels">
+    <div class="meters" aria-label="Signal levels" data-i18n-attr="aria-label">
       <div class="meter"><span>IN</span><div class="bar"><i id="meter-in"></i></div></div>
       <div class="meter"><span>OUT</span><div class="bar"><i id="meter-out"></i></div></div>
     </div>
@@ -190,9 +284,9 @@
   <section id="surround-panel" class="surround-panel" hidden>
     <div class="sp-head">
       <span class="sp-icon"><svg><use href="#i-cube"/></svg></span>
-      <h2>3D Surround</h2>
+      <h2 data-i18n>3D Surround</h2>
       <span class="grow"></span>
-      <label class="sp-intensity">INTENSITY
+      <label class="sp-intensity" data-i18n>INTENSITY
         <input type="range" min="0" max="1" step="0.01" data-path="surround.intensity" data-format="percent">
         <output data-for="surround.intensity"></output>
       </label>
@@ -210,40 +304,64 @@
     <div class="sp-foot">
       <div class="sp-hrir">
         <span id="hrir-label"></span>
-        <button id="hrir-choose" class="ghost">Load SOFA head model…</button>
-        <button id="hrir-default" class="ghost">Use built-in</button>
+        <button id="hrir-choose" class="ghost" data-i18n>Load SOFA head model…</button>
+        <button id="hrir-default" class="ghost" data-i18n>Use built-in</button>
       </div>
       <span class="grow"></span>
-      <button id="surround-done" class="done">Done</button>
+      <button id="surround-done" class="done" data-i18n>Done</button>
     </div>
   </section>
 
+  </div>
+  </div>
+
   <div id="output-pop" class="popover output-pop" hidden>
-    <h3>Output device</h3>
+    <h3 data-i18n>Output device</h3>
     <ul class="device-list"><li id="device-name" class="on">—</li></ul>
-    <p class="muted small">Aurion plays through the system's default output. Change it in System Settings → Sound.</p>
+    <p class="muted small" data-i18n>Aurion plays through the system's default output. Change it in System Settings → Sound.</p>
   </div>
 
   <div id="apps-pop" class="popover apps-pop" hidden>
-    <h3>Apps Volume Controller</h3>
-    <div class="apps-on">
+    <h3 data-i18n>Apps Volume Controller</h3>
+    <button class="apps-on" data-toggle="apps.enabled" role="switch" title="Per-app volume on/off" data-i18n-attr="title">
       <svg class="apps-icon"><use href="#i-apps"/></svg>
-      <span id="apps-state">OFF</span>
+      <span id="apps-state" data-i18n>OFF</span>
       <span class="grow"></span>
-      <button class="switch-btn" data-toggle="apps.enabled" title="Per-app volume on/off"></button>
-    </div>
+      <span class="switch" aria-hidden="true"></span>
+    </button>
     <ul id="apps-list" class="apps-list"></ul>
   </div>
 
   <div id="menu-pop" class="popover menu-pop" hidden>
-    <label class="check"><input type="checkbox" id="autostart"> Launch at login</label>
-    <p class="muted small">Toggle anywhere with <kbd id="shortcut"></kbd>. Closing this window keeps Aurion running in the menu bar.</p>
+    <label class="field" data-i18n>Theme
+      <select id="theme">
+        <option value="system" data-i18n>System</option>
+        <option value="dark" data-i18n>Dark</option>
+        <option value="light" data-i18n>Light</option>
+        <option value="midnight" data-i18n>Midnight</option>
+        <option value="forest" data-i18n>Forest</option>
+        <option value="sunset" data-i18n>Sunset</option>
+        <option value="oled" data-i18n>OLED Black</option>
+      </select>
+    </label>
+    <label class="field" data-i18n>Language
+      <select id="lang"></select>
+    </label>
+    <label class="check" data-i18n><input type="checkbox" id="autostart"> Launch at login</label>
+    <label class="check" id="dock-row" data-i18n><input type="checkbox" id="in-dock"> Show in Dock</label>
+    <p class="muted small" data-i18n>Toggle anywhere with <kbd id="shortcut"></kbd>. Closing this window keeps Aurion running in the menu bar.</p>
+  </div>
+
+  <div id="info-pop" class="popover info-pop" hidden>
+    <h3 data-i18n>Headphone EQ</h3>
+    <p data-i18n>Corrects your headphones' frequency response towards a neutral target, before your own EQ. Search for your model and pick a measurement; turn it off with the round button, or Remove it.</p>
+    <p class="muted small" data-i18n>Correction data from AutoEq by Jaakko Pasanen (github.com/jaakkopasanen/AutoEq, MIT licence). Profiles are downloaded once and cached.</p>
   </div>
 
   <div id="save-pop" class="popover save-pop" hidden>
-    <h3>Save preset</h3>
-    <input id="preset-name" type="text" placeholder="Preset name" maxlength="60">
-    <div class="save-row"><button id="save-cancel" class="ghost">Cancel</button><button id="save-ok" class="primary">Save</button></div>
+    <h3 data-i18n>Save preset</h3>
+    <input id="preset-name" type="text" placeholder="Preset name" maxlength="60" data-i18n-attr="placeholder">
+    <div class="save-row"><button id="save-cancel" class="ghost" data-i18n>Cancel</button><button id="save-ok" class="primary" data-i18n>Save</button></div>
   </div>
 
   <script src="app.js"></script>

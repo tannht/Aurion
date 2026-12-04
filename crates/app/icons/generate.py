@@ -46,7 +46,7 @@ def app_icon(s):
             qy = max(abs(y + 0.5 - s / 2) - (s / 2 - m - rad), 0)
             bg = clamp(rad - math.hypot(qx, qy) + 0.5)
             t = clamp(((x + y) / (2 * s) - 0.1) / 0.8)
-            r0, g0, b0 = (0.22 * (1 - t) + 0.06 * t, 0.20 * (1 - t) + 0.58 * t, 0.52 * (1 - t) + 0.62 * t)
+            r0, g0, b0 = (0.24 * (1 - t) + 0.70 * t, 0.13 * (1 - t) + 0.30 * t, 0.72 * (1 - t) + 1.00 * t)
             fg = coverage(x + 0.5, y + 0.5, s, 1.2)
             r, g, b = (r0 * (1 - fg) + fg, g0 * (1 - fg) + fg, b0 * (1 - fg) + fg)
             i = (y * s + x) * 4
