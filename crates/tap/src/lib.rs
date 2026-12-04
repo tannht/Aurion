@@ -1,7 +1,7 @@
 //! System-wide audio capture for Aurion.
 //!
 //! - macOS 14.2+: Core Audio process tap ([`macos`]).
-//! - Windows: VB-CABLE virtual cable captured and replayed with WASAPI ([`windows`]).
+//! - Windows: VB-CABLE virtual cable captured and replayed with WASAPI (`windows`).
 //!
 //! Both expose a `SystemTap` with the same methods, wrapped for the engine by
 //! [`backend::TapFactory`].

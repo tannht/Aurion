@@ -7,7 +7,7 @@
 //! sum to 1), so each tap is silent at the moment it jumps back. Cheap, no
 //! fixed latency.
 //!
-//! When a tap jumps, its new read position is nudged (by up to [`SEARCH_MS`])
+//! When a tap jumps, its new read position is nudged (by up to `SEARCH_MS`)
 //! to where the waveform best matches what the other tap is playing, as in
 //! WSOLA: the two taps then cross-fade in phase instead of partly cancelling,
 //! which removes most of the flutter. Both channels share one alignment,

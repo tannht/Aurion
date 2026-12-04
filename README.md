@@ -33,6 +33,10 @@ Useful terminal options: `--preset movie`, `--fx 3d,bass`, `--headphones "HD 600
 Packaging the macOS app: `cargo install tauri-cli --version "^2"`, then
 `cd crates/app && cargo tauri build --bundles app`.
 
+CI: `.github/workflows/ci.yml` checks format, clippy, tests and docs (macOS, Windows,
+Linux for the portable crates, Rust 1.94); `build.yml`
+builds the macOS `.dmg` (universal: Apple silicon and Intel) and the Windows installer as downloadable artifacts.
+
 ## Workspace
 
 | Crate | Purpose |
