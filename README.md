@@ -4,6 +4,9 @@ System-wide audio enhancer written in Rust: equalizer, 3D surround for headphone
 (HRTF virtualizer), headphone correction from AutoEq, ambience, stereo width,
 night mode and volume boost, applied to everything your computer plays.
 
+- Website & downloads: [aurion.aiflixmedia.net](https://aurion.aiflixmedia.net/)
+- Releases: [github.com/tannht/Aurion/releases](https://github.com/tannht/Aurion/releases)
+
 ## Platforms
 
 | | Capture | Requirements |
